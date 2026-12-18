@@ -1,26 +1,28 @@
 'use client';
 
 import { useState } from 'react';
-import { Bot, KeyRound, Loader2, Send, Sparkles } from 'lucide-react';
+import { KeyRound, Lightbulb, Loader2, Send } from 'lucide-react';
 import { loadCoachSettings } from '@/lib/coach-storage';
+import { CoachAvatar } from './ChessComUI';
 
 interface CoachPanelProps {
   mode: 'position' | 'study_plan';
   context: Record<string, unknown>;
-  title?: string;
+  headline?: string;
   buttonLabel?: string;
+  compact?: boolean;
 }
 
-function renderFormattedText(text: string) {
+export function renderCoachText(text: string) {
   const lines = text.split('\n');
   return lines.map((line, idx) => {
     const trimmed = line.trim();
-    if (!trimmed) return <div key={idx} className="h-2" />;
+    if (!trimmed) return <div key={idx} className="h-1.5" />;
 
     const parts = trimmed.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part, i) => {
       if (part.startsWith('**') && part.endsWith('**')) {
         return (
-          <strong key={i} className="font-semibold text-white">
+          <strong key={i} className="font-bold text-white">
             {part.slice(2, -2)}
           </strong>
         );
@@ -29,7 +31,7 @@ function renderFormattedText(text: string) {
         return (
           <code
             key={i}
-            className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-xs text-emerald-300"
+            className="rounded bg-[#312f2c] px-1.5 py-0.5 font-mono text-xs text-[#95c95e]"
           >
             {part.slice(1, -1)}
           </code>
@@ -40,7 +42,7 @@ function renderFormattedText(text: string) {
 
     if (trimmed.startsWith('### ') || trimmed.startsWith('## ')) {
       return (
-        <h4 key={idx} className="mt-2 text-sm font-semibold text-emerald-300">
+        <h4 key={idx} className="mt-2 text-xs font-bold uppercase tracking-wide text-[#95c95e]">
           {trimmed.replace(/^#+\s*/, '')}
         </h4>
       );
@@ -48,15 +50,15 @@ function renderFormattedText(text: string) {
 
     if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
       return (
-        <div key={idx} className="flex gap-2 pl-1 text-xs leading-relaxed text-slate-300">
-          <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
-          <div>{parts.slice(0).map((p, i) => (i === 0 && typeof p === 'object' ? p : p))}</div>
+        <div key={idx} className="flex gap-2 pl-1 text-xs leading-relaxed text-[#d6d5d1]">
+          <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#81b64c]" />
+          <div>{parts}</div>
         </div>
       );
     }
 
     return (
-      <p key={idx} className="text-xs leading-relaxed text-slate-300">
+      <p key={idx} className="text-xs leading-relaxed text-[#d6d5d1]">
         {parts}
       </p>
     );
@@ -66,12 +68,13 @@ function renderFormattedText(text: string) {
 export function CoachPanel({
   mode,
   context,
-  title = 'Coach IA Personal',
-  buttonLabel = 'Explicar esta posición con el Coach IA',
+  headline = 'Ask your AI Coach for a personalized breakdown',
+  buttonLabel = 'Explain',
+  compact = false,
 }: CoachPanelProps) {
   const [loading, setLoading] = useState(false);
-  const [reply, setReply] = useState<string>('');
-  const [error, setError] = useState<string>('');
+  const [reply, setReply] = useState('');
+  const [error, setError] = useState('');
   const [question, setQuestion] = useState('');
 
   async function askCoach(customQuestion?: string) {
@@ -106,77 +109,80 @@ export function CoachPanel({
   }
 
   return (
-    <div className="rounded-xl border border-slate-800 bg-[#141922] p-4">
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-400">
-            <Bot className="h-4 w-4" />
-          </div>
-          <h3 className="text-sm font-semibold text-white">{title}</h3>
+    <div className="rounded-lg bg-[#262522] p-4">
+      <div className="flex items-start gap-3">
+        <CoachAvatar size={compact ? 48 : 56} />
+        {/* Chess.com Iconic White Speech Bubble */}
+        <div className="relative flex-1 rounded-xl bg-white px-3.5 py-2.5 text-[#262522] shadow-sm">
+          <span
+            className="absolute -left-2 top-4 h-0 w-0 border-y-[6px] border-r-[8px] border-y-transparent border-r-white"
+            aria-hidden="true"
+          />
+          <p className="text-[13px] font-bold leading-snug">{headline}</p>
+          <p className="mt-0.5 text-[11px] text-[#5e5c59]">
+            Analizo tu posición con Stockfish 19 y tus planes de KID / KIA.
+          </p>
         </div>
+      </div>
+
+      <div className="mt-3 flex gap-2">
         <button
           type="button"
           disabled={loading}
           onClick={() => askCoach()}
-          className="flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50"
+          className="btn-chess-dark flex items-center justify-center gap-1.5 rounded-md px-3.5 py-2 text-xs"
         >
           {loading ? (
             <>
-              <Loader2 className="h-3.5 w-3.5 animate-spin" /> Pensando...
+              <Loader2 className="h-3.5 w-3.5 animate-spin" /> Thinking...
             </>
           ) : (
             <>
-              <Sparkles className="h-3.5 w-3.5" /> {buttonLabel}
+              <Lightbulb className="h-3.5 w-3.5 text-[#f0c15c]" /> {buttonLabel}
             </>
           )}
         </button>
-      </div>
 
-      <div className="mb-3 flex gap-2">
-        <input
-          type="text"
-          value={question}
-          onChange={(e) => setQuestion(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !loading) askCoach(question);
-          }}
-          placeholder="Pregunta específica (ej: ¿por qué no puedo jugar e5 aquí?)"
-          className="flex-1 rounded-lg border border-slate-800 bg-slate-900/90 px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
-        />
-        <button
-          type="button"
-          disabled={loading || !question.trim()}
-          onClick={() => askCoach(question)}
-          className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 text-slate-200 transition hover:bg-slate-700 disabled:opacity-40"
-          title="Enviar pregunta"
-        >
-          <Send className="h-3.5 w-3.5" />
-        </button>
+        <div className="flex flex-1 gap-1.5">
+          <input
+            type="text"
+            value={question}
+            onChange={(e) => setQuestion(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !loading) askCoach(question);
+            }}
+            placeholder="Pregunta algo al Coach..."
+            className="flex-1 rounded-md border border-[#3d3b37] bg-[#1e1d1a] px-2.5 py-1.5 text-xs text-white placeholder:text-[#7a7874] focus:border-[#81b64c] focus:outline-none"
+          />
+          <button
+            type="button"
+            disabled={loading || !question.trim()}
+            onClick={() => askCoach(question)}
+            className="btn-chess-dark rounded-md px-2.5 text-[#d6d5d1]"
+            title="Enviar"
+          >
+            <Send className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
 
       {error && (
-        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+        <div className="mt-3 rounded-md border border-[#e58f2a]/40 bg-[#e58f2a]/10 p-3 text-xs text-[#f6cb8b]">
           <p>{error}</p>
           <button
             type="button"
             onClick={() => window.dispatchEvent(new Event('open-coach-settings'))}
-            className="mt-2 inline-flex items-center gap-1.5 font-semibold text-amber-300 underline underline-offset-2 hover:text-amber-200"
+            className="mt-1.5 inline-flex items-center gap-1 font-bold text-[#f0c15c] underline"
           >
-            <KeyRound className="h-3.5 w-3.5" /> Abrir configuración de API Key
+            <KeyRound className="h-3.5 w-3.5" /> Configurar API Key
           </button>
         </div>
       )}
 
-      {reply ? (
-        <div className="space-y-1.5 rounded-lg border border-slate-800/80 bg-slate-950/60 p-3.5">
-          {renderFormattedText(reply)}
+      {reply && (
+        <div className="mt-3 space-y-1.5 rounded-md bg-[#1e1d1a] p-3.5 border border-[#383633]">
+          {renderCoachText(reply)}
         </div>
-      ) : (
-        !error && (
-          <p className="text-xs text-slate-500">
-            El Coach combina tu posición real, la evaluación de Stockfish 19 y tus patrones de apertura (KID / KIA) para explicarte el plan en español.
-          </p>
-        )
       )}
     </div>
   );

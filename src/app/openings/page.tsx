@@ -8,7 +8,7 @@ import {
   Cpu,
   Database,
   FlipVertical2,
-  Globe,
+  GraduationCap,
   Loader2,
   RotateCcw,
   Search,
@@ -75,12 +75,10 @@ export default function OpeningsPage() {
   const [nextBookMoves, setNextBookMoves] = useState<NextBookMove[]>([]);
   const [personalStats, setPersonalStats] = useState<PersonalMoveStat[]>([]);
 
-  // Search box
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<OpeningRecord[]>([]);
   const [searching, setSearching] = useState(false);
 
-  // Stockfish live eval
   const [evalCp, setEvalCp] = useState(20);
   const [evalMate, setEvalMate] = useState<number | null>(null);
   const [bestMoveSan, setBestMoveSan] = useState<string | null>(null);
@@ -127,7 +125,7 @@ export default function OpeningsPage() {
   useEffect(() => {
     const timer = setTimeout(() => {
       fetchSearch(searchQuery);
-    }, 220);
+    }, 200);
     return () => clearTimeout(timer);
   }, [searchQuery, fetchSearch]);
 
@@ -185,19 +183,20 @@ export default function OpeningsPage() {
 
   const squareStyles = useMemo(() => {
     if (!selectedSquare) return {};
-    return { [selectedSquare]: { backgroundColor: 'rgba(16, 185, 129, 0.45)' } };
+    return { [selectedSquare]: { backgroundColor: 'rgba(129, 182, 76, 0.55)' } };
   }, [selectedSquare]);
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="space-y-4">
+      {/* Header + Quick Presets */}
+      <div className="flex flex-col gap-3 rounded-lg bg-[#262522] p-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="flex items-center gap-2 text-xl font-bold text-white">
-            <BookOpen className="h-5 w-5 text-emerald-400" />
-            Base de Datos de Aperturas ECO & Repertorio
+          <h1 className="flex items-center gap-2 text-lg font-black text-white">
+            <GraduationCap className="h-5 w-5 text-[#3aa6ff]" />
+            Opening Explorer &amp; ECO Database
           </h1>
-          <p className="text-xs text-slate-400">
-            Explora {totalCount.toLocaleString()} líneas ECO oficiales, compara con tus propias estadísticas de Chess.com y la base de Maestros/Lichess.
+          <p className="text-xs text-[#9d9b98]">
+            {totalCount.toLocaleString()} official ECO lines · Compare book moves with your real Chess.com stats
           </p>
         </div>
 
@@ -207,7 +206,7 @@ export default function OpeningsPage() {
               key={p.label}
               type="button"
               onClick={() => loadPgnLine(p.pgn, p.orientation)}
-              className="rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20"
+              className="btn-chess-dark rounded px-2.5 py-1.5 text-xs"
             >
               {p.label}
             </button>
@@ -215,22 +214,22 @@ export default function OpeningsPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Left: Interactive Board + Controls */}
-        <div className="space-y-3 lg:col-span-6">
-          <div className="flex items-stretch gap-2.5">
-            <div className="h-[360px] sm:h-[460px]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        {/* LEFT: Board + EvalBar (6/12) */}
+        <div className="space-y-2.5 lg:col-span-6">
+          <div className="flex items-stretch gap-2">
+            <div className="h-[360px] sm:h-[490px]">
               <EvalBar cp={evalCp} mate={evalMate} orientation={orientation} />
             </div>
-            <div className="flex-1 max-w-[460px] overflow-hidden rounded-xl border border-slate-700/80 shadow-2xl">
+            <div className="flex-1 max-w-[490px] overflow-hidden rounded-[4px] shadow-2xl">
               <Chessboard
                 options={{
-                  id: 'openings-explorer-board',
+                  id: 'chesscom-openings-board',
                   position: fen,
                   boardOrientation: orientation,
                   allowDragging: true,
                   squareStyles,
-                  darkSquareStyle: { backgroundColor: '#739552' },
+                  darkSquareStyle: { backgroundColor: '#779556' },
                   lightSquareStyle: { backgroundColor: '#ebecd0' },
                   onPieceDrop: ({ sourceSquare, targetSquare }) => {
                     if (!targetSquare) return false;
@@ -246,16 +245,16 @@ export default function OpeningsPage() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-800 bg-[#141922] p-2.5">
+          <div className="flex flex-wrap items-center gap-2 rounded-lg bg-[#262522] p-2.5">
             <button
               type="button"
               onClick={() => {
                 chess.undo();
                 refreshFromChess();
               }}
-              className="flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
+              className="btn-chess-dark flex items-center gap-1 rounded px-3 py-1.5 text-xs"
             >
-              <Undo2 className="h-3.5 w-3.5" /> Deshacer
+              <Undo2 className="h-3.5 w-3.5" /> Undo
             </button>
             <button
               type="button"
@@ -263,26 +262,26 @@ export default function OpeningsPage() {
                 chess.reset();
                 refreshFromChess();
               }}
-              className="flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
+              className="btn-chess-dark flex items-center gap-1 rounded px-3 py-1.5 text-xs"
             >
-              <RotateCcw className="h-3.5 w-3.5" /> Reiniciar
+              <RotateCcw className="h-3.5 w-3.5" /> Reset
             </button>
             <button
               type="button"
               onClick={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))}
-              className="flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
+              className="btn-chess-dark flex items-center gap-1 rounded px-3 py-1.5 text-xs"
             >
-              <FlipVertical2 className="h-3.5 w-3.5" /> Girar
+              <FlipVertical2 className="h-3.5 w-3.5" /> Flip
             </button>
             <button
               type="button"
               disabled={evaluating}
               onClick={evaluateCurrentPosition}
-              className="ml-auto flex items-center gap-1.5 rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
+              className="btn-chess-green ml-auto flex items-center gap-1.5 rounded px-3.5 py-1.5 text-xs"
             >
               {evaluating ? (
                 <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Evaluando...
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Evaluating...
                 </>
               ) : (
                 <>
@@ -292,35 +291,34 @@ export default function OpeningsPage() {
             </button>
           </div>
 
-          {/* Current Opening & PGN Bar */}
-          <div className="rounded-xl border border-slate-800 bg-[#141922] p-3.5 space-y-1.5">
+          <div className="rounded-lg bg-[#262522] p-3.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-semibold text-white">
-                {exactMatch ? `${exactMatch.eco} · ${exactMatch.name}` : 'Posición personalizada'}
+              <span className="text-sm font-bold text-white">
+                {exactMatch ? `${exactMatch.eco} · ${exactMatch.name}` : 'Custom Position'}
               </span>
               {bestMoveSan && (
-                <span className="rounded bg-sky-500/15 px-2 py-0.5 font-mono text-xs text-sky-300">
+                <span className="rounded bg-[#81b64c]/20 px-2 py-0.5 font-mono text-xs font-bold text-[#95c95e]">
                   SF: {bestMoveSan} ({formatEval(evalCp, evalMate)})
                 </span>
               )}
             </div>
-            <div className="font-mono text-xs text-slate-400">
+            <div className="mt-1 font-mono text-xs text-[#9d9b98]">
               {movesSan.length > 0
                 ? movesSan
                     .map((s, i) => (i % 2 === 0 ? `${Math.floor(i / 2) + 1}. ${s}` : s))
                     .join(' ')
-                : 'Posición inicial — mueve una pieza o selecciona un preset KID / KIA.'}
+                : 'Starting position — move a piece or pick a KID / KIA preset.'}
             </div>
           </div>
         </div>
 
-        {/* Right: Personal Stats + Lichess Explorer + ECO Search */}
+        {/* RIGHT: Personal Stats + Local ECO Book Tree + ECO Search (6/12) */}
         <div className="space-y-4 lg:col-span-6">
-          {/* Your Personal Stats from this EXACT position */}
-          <div className="rounded-xl border border-slate-800 bg-[#141922] p-4">
-            <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-white">
-              <Database className="h-4 w-4 text-emerald-400" />
-              Tus partidas reales desde esta posición
+          {/* Your Real Games From This Position */}
+          <div className="rounded-lg bg-[#262522] p-4">
+            <h2 className="mb-2.5 flex items-center gap-2 text-sm font-bold text-white">
+              <Database className="h-4 w-4 text-[#81b64c]" />
+              Your Chess.com Stats From This Position
             </h2>
             {personalStats.length > 0 ? (
               <div className="space-y-1.5">
@@ -331,41 +329,41 @@ export default function OpeningsPage() {
                       key={st.uci}
                       type="button"
                       onClick={() => makeSanMove(st.san)}
-                      className="flex w-full items-center justify-between rounded-lg border border-slate-800 bg-slate-900/60 px-3 py-2 text-xs hover:border-emerald-500/40"
+                      className="flex w-full items-center justify-between rounded-md bg-[#312f2c] px-3 py-2 text-xs transition hover:bg-[#3b3935]"
                     >
                       <div className="flex items-center gap-3">
-                        <span className="w-12 text-left font-mono text-sm font-bold text-emerald-300">
+                        <span className="w-12 text-left font-mono text-sm font-black text-[#81b64c]">
                           {st.san}
                         </span>
-                        <span className="text-slate-400">{st.games} partidas</span>
-                        <span className="text-slate-400">
+                        <span className="text-[#d6d5d1]">{st.games} games</span>
+                        <span className="text-[#9d9b98]">
                           ({st.wins}W / {st.draws}D / {st.losses}L)
                         </span>
                       </div>
                       <div className="flex items-center gap-3">
-                        <span className="font-mono text-slate-300">{st.avgCpLoss} cp/loss</span>
-                        <span className="w-9 text-right font-semibold text-white">{wr}%</span>
+                        <span className="font-mono text-[#b3b1ad]">{st.avgCpLoss} cp/loss</span>
+                        <span className="w-9 text-right font-black text-white">{wr}%</span>
                       </div>
                     </button>
                   );
                 })}
               </div>
             ) : (
-              <p className="text-xs text-slate-500">
-                Aún no tienes partidas analizadas registradas en esta posición exacta (o analiza más partidas con Stockfish en el Dashboard).
+              <p className="text-xs text-[#9d9b98]">
+                No analyzed games reached this exact FEN yet. Analyze more games on Overview to see your personal move tree here.
               </p>
             )}
           </div>
 
           {/* Local ECO Opening Book Tree */}
-          <div className="rounded-xl border border-slate-800 bg-[#141922] p-4">
+          <div className="rounded-lg bg-[#262522] p-4">
             <div className="mb-2.5 flex items-center justify-between">
-              <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
-                <Globe className="h-4 w-4 text-sky-400" />
-                Árbol de Teoría ECO (Jugadas de Libro)
+              <h2 className="flex items-center gap-2 text-sm font-bold text-white">
+                <BookOpen className="h-4 w-4 text-[#3aa6ff]" />
+                ECO Theory Book Moves
               </h2>
-              <span className="text-[11px] text-slate-400">
-                100% local · {totalCount.toLocaleString()} líneas
+              <span className="text-[11px] font-semibold text-[#9d9b98]">
+                {totalCount.toLocaleString()} lines local
               </span>
             </div>
 
@@ -380,81 +378,84 @@ export default function OpeningsPage() {
                       key={m.uci}
                       type="button"
                       onClick={() => makeMove(m.uci.slice(0, 2), m.uci.slice(2, 4))}
-                      className="flex w-full items-center gap-3 rounded-lg border border-slate-800 bg-slate-900/50 px-3 py-2 text-xs hover:border-sky-500/40"
+                      className="flex w-full items-center gap-3 rounded-md bg-[#312f2c] px-3 py-2 text-xs transition hover:bg-[#3b3935]"
                     >
-                      <span className="w-12 text-left font-mono text-sm font-bold text-sky-300">
+                      <span className="w-12 text-left font-mono text-sm font-black text-white">
                         {san}
                       </span>
                       <div className="flex-1 text-left">
-                        <div className="truncate text-slate-200">{m.sampleName}</div>
-                        <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                        <div className="truncate font-semibold text-[#d6d5d1]">{m.sampleName}</div>
+                        <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[#1e1d1a]">
                           <div
-                            className="h-full rounded-full bg-sky-500/80"
+                            className="h-full rounded-full bg-[#81b64c]"
                             style={{ width: `${barPct}%` }}
                           />
                         </div>
                       </div>
-                      <span className="shrink-0 rounded bg-slate-800 px-2 py-0.5 font-mono text-[10px] text-slate-300">
-                        {m.linesCount} {m.linesCount === 1 ? 'línea' : 'líneas'}
+                      <span className="shrink-0 rounded bg-[#262522] px-2 py-0.5 font-mono text-[10px] font-bold text-[#9d9b98]">
+                        {m.linesCount} lines
                       </span>
                     </button>
                   );
                 })}
               </div>
             ) : (
-              <p className="text-xs text-slate-500">
-                Ya saliste del libro ECO principal. Usa el botón <strong>Stockfish 19</strong> para evaluar la posición.
+              <p className="text-xs text-[#9d9b98]">
+                Out of main ECO book. Click <strong>Stockfish 19</strong> to evaluate this position.
               </p>
             )}
           </div>
 
-          {/* Searchable ECO Database */}
-          <div className="rounded-xl border border-slate-800 bg-[#141922] p-4">
+          {/* Searchable ECO Catalog */}
+          <div className="rounded-lg bg-[#262522] p-4">
             <div className="mb-2.5 flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-white">
-                Catálogo ECO Local ({totalCount.toLocaleString()} aperturas)
+              <h2 className="text-sm font-bold text-white">
+                ECO Catalog ({totalCount.toLocaleString()})
               </h2>
               {continuations.length > 0 && !searchQuery && (
-                <span className="text-[11px] text-slate-400">
-                  {continuations.length} variantes siguientes
+                <span className="text-[11px] text-[#9d9b98]">
+                  {continuations.length} continuations
                 </span>
               )}
             </div>
 
             <div className="relative mb-3">
-              <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-500" />
+              <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[#8b8987]" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Buscar apertura (ej: King's Indian, Pirc, E60, A07)..."
-                className="w-full rounded-lg border border-slate-700 bg-slate-900 pl-8 pr-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
+                placeholder="Search ECO (King's Indian, Pirc, E60, A07...)"
+                className="w-full rounded-md border border-[#3d3b37] bg-[#1e1d1a] pl-8 pr-3 py-1.5 text-xs text-white placeholder:text-[#73716e] focus:border-[#81b64c] focus:outline-none"
               />
             </div>
 
             <div className="max-h-56 space-y-1 overflow-y-auto pr-1">
               {searching ? (
-                <div className="py-4 text-center text-xs text-slate-500">Buscando...</div>
-              ) : (searchQuery ? searchResults : continuations.length > 0 ? continuations : searchResults).map(
-                (op) => (
+                <div className="py-4 text-center text-xs text-[#9d9b98]">Searching...</div>
+              ) : (searchQuery
+                  ? searchResults
+                  : continuations.length > 0
+                    ? continuations
+                    : searchResults
+                ).map((op) => (
                   <button
                     key={op.id}
                     type="button"
                     onClick={() => loadPgnLine(op.pgn)}
-                    className="flex w-full flex-col rounded-lg border border-slate-800/80 bg-slate-900/50 px-3 py-2 text-left hover:border-emerald-500/40"
+                    className="flex w-full flex-col rounded-md bg-[#312f2c] px-3 py-2 text-left transition hover:bg-[#3b3935]"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-slate-100">{op.name}</span>
-                      <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
+                      <span className="text-xs font-bold text-white">{op.name}</span>
+                      <span className="rounded bg-[#262522] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#81b64c]">
                         {op.eco}
                       </span>
                     </div>
-                    <span className="mt-0.5 truncate font-mono text-[11px] text-slate-400">
+                    <span className="mt-0.5 truncate font-mono text-[11px] text-[#9d9b98]">
                       {op.pgn}
                     </span>
                   </button>
-                )
-              )}
+                ))}
             </div>
           </div>
         </div>

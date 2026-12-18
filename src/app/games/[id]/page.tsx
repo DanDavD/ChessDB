@@ -8,15 +8,22 @@ import { Chessboard } from 'react-chessboard';
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowRight,
   ChevronFirst,
   ChevronLast,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Cpu,
   ExternalLink,
   FlipVertical2,
+  KeyRound,
+  Lightbulb,
   Loader2,
+  Play,
   RotateCcw,
+  Send,
+  Star,
   Swords,
 } from 'lucide-react';
 import {
@@ -29,23 +36,17 @@ import {
   YAxis,
 } from 'recharts';
 import { EvalBar } from '@/components/EvalBar';
-import { CoachPanel } from '@/components/CoachPanel';
+import {
+  CHESSCOM_BADGE_META,
+  CoachAvatar,
+  MoveBadge,
+  PawnAvatar,
+} from '@/components/ChessComUI';
+import { renderCoachText } from '@/components/CoachPanel';
 import { analyzeGameWithStockfish, getStockfishEngine } from '@/lib/stockfish-client';
-import { formatEval, pvUciToSan } from '@/lib/chess-utils';
-import type { GameMoveRecord, GameRecord, MoveClassification } from '@/lib/types';
-
-const CLASS_BADGE: Record<
-  MoveClassification,
-  { symbol: string; label: string; color: string; bg: string }
-> = {
-  book: { symbol: '📖', label: 'Libro', color: 'text-amber-300', bg: 'bg-amber-500/15' },
-  best: { symbol: '★', label: 'Mejor', color: 'text-emerald-300', bg: 'bg-emerald-500/15' },
-  excellent: { symbol: '!', label: 'Excelente', color: 'text-teal-300', bg: 'bg-teal-500/15' },
-  good: { symbol: '✓', label: 'Buena', color: 'text-sky-300', bg: 'bg-sky-500/15' },
-  inaccuracy: { symbol: '?!', label: 'Imprecisión', color: 'text-yellow-300', bg: 'bg-yellow-500/15' },
-  mistake: { symbol: '?', label: 'Error', color: 'text-orange-300', bg: 'bg-orange-500/15' },
-  blunder: { symbol: '??', label: 'Blunder', color: 'text-rose-300', bg: 'bg-rose-500/20' },
-};
+import { loadCoachSettings } from '@/lib/coach-storage';
+import { extractClockSecondsFromPgn, formatEval, pvUciToSan } from '@/lib/chess-utils';
+import type { GameMoveRecord, GameRecord } from '@/lib/types';
 
 interface ParsedPly {
   ply: number;
@@ -55,6 +56,15 @@ interface ParsedPly {
   uci: string;
   fenBefore: string;
   fenAfter: string;
+  clockSeconds: number | null;
+}
+
+function formatClock(sec: number | null | undefined): string {
+  if (sec === null || sec === undefined || Number.isNaN(sec)) return '--:--';
+  const total = Math.max(0, Math.floor(sec));
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
 export default function GameReviewPage() {
@@ -66,16 +76,15 @@ export default function GameReviewPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  // Navigation state: plyIndex = 0 is initial board, 1..N is after ply N
   const [plyIndex, setPlyIndex] = useState(0);
   const [orientation, setOrientation] = useState<'white' | 'black'>('white');
 
   // Stockfish analysis runner
   const [analyzing, setAnalyzing] = useState(false);
   const [analyzePct, setAnalyzePct] = useState(0);
-  const [depth, setDepth] = useState(12);
+  const [depth, setDepth] = useState(11);
 
-  // Practice / Replay vs Stockfish mode
+  // Practice vs Stockfish mode
   const [practiceMode, setPracticeMode] = useState(false);
   const [practiceFen, setPracticeFen] = useState('');
   const [practiceStartFen, setPracticeStartFen] = useState('');
@@ -86,6 +95,12 @@ export default function GameReviewPage() {
     mate: null,
   });
   const [selectedSquare, setSelectedSquare] = useState<string | null>(null);
+
+  // Inline AI Coach "Explain" state
+  const [coachLoading, setCoachLoading] = useState(false);
+  const [coachReply, setCoachReply] = useState('');
+  const [coachError, setCoachError] = useState('');
+  const [coachQuestion, setCoachQuestion] = useState('');
 
   const loadGame = useCallback(async () => {
     setLoading(true);
@@ -111,13 +126,23 @@ export default function GameReviewPage() {
     loadGame();
   }, [loadGame]);
 
-  // Parse raw PGN plies so board works even before Stockfish analysis
+  // Clear AI coach explanation and auto-scroll active move into view
+  useEffect(() => {
+    setCoachReply('');
+    setCoachError('');
+    if (plyIndex > 0) {
+      const el = document.getElementById(`ply-btn-${plyIndex}`);
+      el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  }, [plyIndex]);
+
   const parsedPlies = useMemo<ParsedPly[]>(() => {
     if (!game?.pgn) return [];
     try {
       const chess = new Chess();
       chess.loadPgn(game.pgn);
       const history = chess.history({ verbose: true });
+      const clocks = extractClockSecondsFromPgn(game.pgn);
       const replay = new Chess();
       return history.map((m, idx) => {
         const fenBefore = replay.fen();
@@ -131,6 +156,7 @@ export default function GameReviewPage() {
           uci: `${m.from}${m.to}${m.promotion ?? ''}`,
           fenBefore,
           fenAfter,
+          clockSeconds: clocks[idx] ?? null,
         };
       });
     } catch {
@@ -140,7 +166,6 @@ export default function GameReviewPage() {
 
   const totalPlies = parsedPlies.length;
 
-  // Keyboard navigation
   useEffect(() => {
     if (practiceMode) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -160,6 +185,19 @@ export default function GameReviewPage() {
   const currentPly = plyIndex > 0 ? parsedPlies[plyIndex - 1] : null;
   const currentAnalysis = plyIndex > 0 ? analyzedMoves[plyIndex - 1] || null : null;
 
+  // Latest known clocks for White & Black at current ply
+  const { whiteClock, blackClock } = useMemo(() => {
+    let w: number | null = null;
+    let b: number | null = null;
+    for (let i = 0; i < plyIndex; i++) {
+      const p = parsedPlies[i];
+      if (!p) continue;
+      if (p.color === 'w' && p.clockSeconds !== null) w = p.clockSeconds;
+      if (p.color === 'b' && p.clockSeconds !== null) b = p.clockSeconds;
+    }
+    return { whiteClock: w, blackClock: b };
+  }, [parsedPlies, plyIndex]);
+
   const displayedFen = practiceMode
     ? practiceFen
     : currentPly
@@ -177,63 +215,67 @@ export default function GameReviewPage() {
       ? currentAnalysis.mateAfter
       : null;
 
-  // Board arrows: show Stockfish best move & played move
+  // Destination square for floating Chess.com move badge
+  const badgeTargetSquare = !practiceMode && currentAnalysis && currentAnalysis.uci.length >= 4
+    ? currentAnalysis.uci.slice(2, 4)
+    : null;
+
   const arrows = useMemo(() => {
     if (practiceMode || !currentAnalysis) return [];
     const list: { startSquare: string; endSquare: string; color: string }[] = [];
-    // If move was mistake/blunder/inaccuracy, show what Stockfish recommended from fenBefore!
-    // Wait: displayedFen is fenAfter, so if we want to inspect the recommendation clearly,
-    // when looking at a blunder we show the played move in red and if user steps back 1 ply, or show next best move!
-    // Even better: when viewing ply K, show the best reply from fenAfter in subtle blue, OR if viewing K-1 before a blunder show best move in emerald!
-    const nextAnalysis = analyzedMoves[plyIndex];
-    if (nextAnalysis && nextAnalysis.isUserMove && nextAnalysis.bestMoveUci) {
-      const b = nextAnalysis.bestMoveUci;
-      if (b.length >= 4) {
-        list.push({
-          startSquare: b.slice(0, 2),
-          endSquare: b.slice(2, 4),
-          color: 'rgba(16, 185, 129, 0.85)',
-        });
-      }
-    }
-    if (currentAnalysis.uci && currentAnalysis.uci.length >= 4) {
-      const isBad =
-        currentAnalysis.classification === 'blunder' ||
-        currentAnalysis.classification === 'mistake';
-      if (isBad) {
-        list.push({
-          startSquare: currentAnalysis.uci.slice(0, 2),
-          endSquare: currentAnalysis.uci.slice(2, 4),
-          color:
-            currentAnalysis.classification === 'blunder'
-              ? 'rgba(244, 63, 94, 0.85)'
-              : 'rgba(245, 158, 11, 0.85)',
-        });
-      }
+    // Show Stockfish recommended move arrow in Chess.com warm orange/green if player missed it
+    if (
+      currentAnalysis.bestMoveUci &&
+      currentAnalysis.bestMoveUci.length >= 4 &&
+      currentAnalysis.bestMoveUci !== currentAnalysis.uci &&
+      (currentAnalysis.classification === 'blunder' ||
+        currentAnalysis.classification === 'mistake' ||
+        currentAnalysis.classification === 'inaccuracy')
+    ) {
+      list.push({
+        startSquare: currentAnalysis.bestMoveUci.slice(0, 2),
+        endSquare: currentAnalysis.bestMoveUci.slice(2, 4),
+        color: 'rgba(129, 182, 76, 0.85)',
+      });
+    } else if (currentAnalysis.uci.length >= 4 && currentAnalysis.classification === 'best') {
+      list.push({
+        startSquare: currentAnalysis.uci.slice(0, 2),
+        endSquare: currentAnalysis.uci.slice(2, 4),
+        color: 'rgba(240, 173, 78, 0.78)',
+      });
     }
     return list;
-  }, [practiceMode, currentAnalysis, analyzedMoves, plyIndex]);
+  }, [practiceMode, currentAnalysis]);
 
   const squareStyles = useMemo(() => {
     const styles: Record<string, React.CSSProperties> = {};
     if (!practiceMode && currentPly && currentPly.uci.length >= 4) {
-      styles[currentPly.uci.slice(0, 2)] = { backgroundColor: 'rgba(250, 204, 21, 0.28)' };
-      styles[currentPly.uci.slice(2, 4)] = { backgroundColor: 'rgba(250, 204, 21, 0.42)' };
+      const isMistake =
+        currentAnalysis?.classification === 'blunder' ||
+        currentAnalysis?.classification === 'mistake';
+      styles[currentPly.uci.slice(0, 2)] = {
+        backgroundColor: isMistake ? 'rgba(229, 143, 42, 0.42)' : 'rgba(245, 246, 130, 0.45)',
+      };
+      styles[currentPly.uci.slice(2, 4)] = {
+        backgroundColor: isMistake ? 'rgba(229, 143, 42, 0.6)' : 'rgba(245, 246, 130, 0.62)',
+      };
     }
     if (practiceMode && selectedSquare) {
-      styles[selectedSquare] = { backgroundColor: 'rgba(16, 185, 129, 0.45)' };
+      styles[selectedSquare] = { backgroundColor: 'rgba(129, 182, 76, 0.55)' };
     }
     return styles;
-  }, [practiceMode, currentPly, selectedSquare]);
+  }, [practiceMode, currentPly, currentAnalysis, selectedSquare]);
 
-  // Eval chart data
+  // Bicolor Chess.com eval chart data (positive white fill, negative dark fill)
   const evalChartData = useMemo(() => {
-    return analyzedMoves.map((m) => ({
-      ply: m.ply,
-      label: `${m.moveNumber}${m.color === 'w' ? '.' : '...'} ${m.san}`,
-      eval: Math.max(-8, Math.min(8, Number((m.evalAfter / 100).toFixed(2)))),
-      classification: m.classification,
-    }));
+    return analyzedMoves.map((m) => {
+      const val = Math.max(-8, Math.min(8, Number((m.evalAfter / 100).toFixed(2))));
+      return {
+        ply: m.ply,
+        label: `${m.moveNumber}${m.color === 'w' ? '.' : '...'} ${m.san}`,
+        eval: val,
+      };
+    });
   }, [analyzedMoves]);
 
   async function handleRunAnalysis() {
@@ -244,10 +286,7 @@ export default function GameReviewPage() {
     try {
       await analyzeGameWithStockfish(
         { id: game.id, pgn: game.pgn, userColor: game.userColor },
-        {
-          depth,
-          onProgress: (pct) => setAnalyzePct(pct),
-        }
+        { depth, onProgress: (pct) => setAnalyzePct(pct) }
       );
       await loadGame();
     } catch (err) {
@@ -265,9 +304,8 @@ export default function GameReviewPage() {
         m.isUserMove &&
         (m.classification === 'blunder' || m.classification === 'mistake')
     );
-    if (next) {
-      setPlyIndex(next.ply);
-    } else {
+    if (next) setPlyIndex(next.ply);
+    else {
       const first = analyzedMoves.find(
         (m) =>
           m.isUserMove && (m.classification === 'blunder' || m.classification === 'mistake')
@@ -277,7 +315,6 @@ export default function GameReviewPage() {
   }
 
   function startPracticeFromHere(beforeCurrentMove = false) {
-    // By default, if standing on a blunder/mistake of yours, start BEFORE your mistake so you can replay it!
     const targetFen =
       beforeCurrentMove && currentPly
         ? currentPly.fenBefore
@@ -309,10 +346,8 @@ export default function GameReviewPage() {
 
       if (chess.isGameOver()) return true;
 
-      // Stockfish responds
       setPracticeThinking(true);
-      const engine = getStockfishEngine();
-      const ev = await engine.evaluate(afterUserFen, 11);
+      const ev = await getStockfishEngine().evaluate(afterUserFen, 11);
       setPracticeEval({ cp: ev.cp, mate: ev.mate });
 
       if (ev.bestMove && ev.bestMove.length >= 4) {
@@ -335,500 +370,674 @@ export default function GameReviewPage() {
     }
   }
 
-  // Coach context focuses on the selected move (or the upcoming user mistake if standing right before it)
-  const coachTargetMove = useMemo(() => {
-    if (currentAnalysis) return currentAnalysis;
-    return analyzedMoves[plyIndex] || null;
-  }, [currentAnalysis, analyzedMoves, plyIndex]);
-
-  const coachContext = useMemo(() => {
-    if (!game) return {};
-    const m = coachTargetMove;
-    return {
-      openingName: game.openingName,
-      structureTag: game.structureTag,
-      userColor: game.userColor,
-      moveNumber: m?.moveNumber ?? currentPly?.moveNumber ?? 1,
-      phase: m?.phase ?? 'opening',
-      fen: m?.fenBefore ?? displayedFen,
-      opponentPrevSan: m?.opponentPrevSan ?? null,
-      playedSan: m?.san ?? currentPly?.san ?? null,
-      classification: m?.classification ?? 'unclassified',
-      cpLoss: m?.cpLoss ?? 0,
-      bestMoveSan: m?.bestMoveSan ?? null,
-      pvSan: m?.fenBefore && m?.pvUci ? pvUciToSan(m.fenBefore, m.pvUci, 6) : [],
-      evalBeforeFormatted: m ? formatEval(m.evalBefore, m.mateBefore) : '0.0',
-      evalAfterFormatted: m ? formatEval(m.evalAfter, m.mateAfter) : '0.0',
-    };
-  }, [game, coachTargetMove, currentPly, displayedFen]);
+  async function handleExplainWithCoach(customQ?: string) {
+    if (!game || coachLoading) return;
+    setCoachLoading(true);
+    setCoachError('');
+    try {
+      const m = currentAnalysis || analyzedMoves[plyIndex] || null;
+      const settings = loadCoachSettings();
+      const res = await fetch('/api/coach', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          provider: settings.provider,
+          apiKey: settings.apiKey,
+          model: settings.model,
+          mode: 'position',
+          question: customQ || coachQuestion || undefined,
+          context: {
+            openingName: game.openingName,
+            structureTag: game.structureTag,
+            userColor: game.userColor,
+            moveNumber: m?.moveNumber ?? currentPly?.moveNumber ?? 1,
+            phase: m?.phase ?? 'opening',
+            fen: m?.fenBefore ?? displayedFen,
+            opponentPrevSan: m?.opponentPrevSan ?? null,
+            playedSan: m?.san ?? currentPly?.san ?? null,
+            classification: m?.classification ?? 'unclassified',
+            cpLoss: m?.cpLoss ?? 0,
+            bestMoveSan: m?.bestMoveSan ?? null,
+            pvSan: m?.fenBefore && m?.pvUci ? pvUciToSan(m.fenBefore, m.pvUci, 6) : [],
+            evalBeforeFormatted: m ? formatEval(m.evalBefore, m.mateBefore) : '0.0',
+            evalAfterFormatted: m ? formatEval(m.evalAfter, m.mateAfter) : '0.0',
+          },
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setCoachError(data.error || 'No se pudo consultar al Coach IA');
+      } else {
+        setCoachReply(data.reply || '');
+        if (customQ) setCoachQuestion('');
+      }
+    } catch (err) {
+      setCoachError(err instanceof Error ? err.message : 'Error de red');
+    } finally {
+      setCoachLoading(false);
+    }
+  }
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-24 text-sm text-slate-400">
-        <Loader2 className="mr-2 h-5 w-5 animate-spin text-emerald-400" /> Cargando partida...
+      <div className="flex items-center justify-center py-24 text-sm text-[#9d9b98]">
+        <Loader2 className="mr-2 h-5 w-5 animate-spin text-[#81b64c]" /> Loading Game Review...
       </div>
     );
   }
 
   if (error || !game) {
     return (
-      <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-6 text-sm text-rose-200">
-        {error || 'Partida no encontrada.'}{' '}
-        <Link href="/games" className="underline">
-          Volver a partidas
+      <div className="rounded-lg bg-[#262522] p-6 text-sm text-[#f5b0ae]">
+        {error || 'Game not found.'}{' '}
+        <Link href="/games" className="text-[#81b64c] underline">
+          Back to Games
         </Link>
       </div>
     );
   }
 
+  // Player bars based on orientation
+  const topPlayer =
+    orientation === 'white'
+      ? {
+          name: game.userColor === 'black' ? game.username : game.opponentUsername,
+          rating: game.userColor === 'black' ? game.userRating : game.opponentRating,
+          clock: blackClock,
+          isDark: true,
+        }
+      : {
+          name: game.userColor === 'white' ? game.username : game.opponentUsername,
+          rating: game.userColor === 'white' ? game.userRating : game.opponentRating,
+          clock: whiteClock,
+          isDark: true,
+        };
+
+  const bottomPlayer =
+    orientation === 'white'
+      ? {
+          name: game.userColor === 'white' ? game.username : game.opponentUsername,
+          rating: game.userColor === 'white' ? game.userRating : game.opponentRating,
+          clock: whiteClock,
+          isDark: false,
+        }
+      : {
+          name: game.userColor === 'black' ? game.username : game.opponentUsername,
+          rating: game.userColor === 'black' ? game.userRating : game.opponentRating,
+          clock: blackClock,
+          isDark: false,
+        };
+
   return (
-    <div className="space-y-4">
-      {/* Header Bar */}
-      <div className="flex flex-col gap-3 rounded-2xl border border-slate-800 bg-[#141922] p-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <Link
-            href="/games"
-            className="mb-1 inline-flex items-center gap-1 text-xs text-slate-400 hover:text-emerald-300"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" /> Volver a partidas
-          </Link>
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-base font-bold text-white sm:text-lg">
-              {game.userColor === 'white'
-                ? `${game.username} (${game.userRating}) vs ${game.opponentUsername} (${game.opponentRating})`
-                : `${game.opponentUsername} (${game.opponentRating}) vs ${game.username} (${game.userRating})`}
-            </h1>
-            <span
-              className={`rounded-md px-2 py-0.5 text-xs font-bold ${
-                game.result === 'win'
-                  ? 'bg-emerald-500/20 text-emerald-300'
-                  : game.result === 'loss'
-                    ? 'bg-rose-500/20 text-rose-300'
-                    : 'bg-slate-700 text-slate-300'
-              }`}
-            >
-              {game.result === 'win' ? 'Victoria' : game.result === 'loss' ? 'Derrota' : 'Tablas'} ·{' '}
-              {game.termination}
-            </span>
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+      {/* LEFT / CENTER: Chess.com Board + Eval Bar + Player Clock Bars (7/12) */}
+      <div className="space-y-2 lg:col-span-7">
+        {/* Top Player Bar (exact Image 4!) */}
+        <div className="flex items-center justify-between pl-8 pr-1">
+          <div className="flex items-center gap-2.5">
+            <PawnAvatar size={34} dark={topPlayer.isDark} />
+            <div>
+              <div className="flex items-center gap-1.5 text-sm font-bold text-white">
+                <span>{topPlayer.name}</span>
+                <span className="text-xs font-normal text-[#9d9b98]">({topPlayer.rating})</span>
+              </div>
+              <div className="text-[11px] text-[#8b8987]">{game.openingName}</div>
+            </div>
           </div>
-          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-400">
-            <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-medium text-emerald-300">
-              {game.structureTag}
-            </span>
-            <span className="text-slate-300">
-              {game.eco ? `${game.eco} · ` : ''}
-              {game.openingName}
-            </span>
-            {game.sfAccuracy !== null && (
-              <span className="text-sky-300 font-semibold">
-                Precisión SF: {game.sfAccuracy}% ({game.blundersCount}?? · {game.mistakesCount}?)
-              </span>
-            )}
+
+          <div className="flex items-center gap-2 rounded bg-[#262522] px-3 py-1.5 font-mono text-sm font-bold text-[#d6d5d1]">
+            <Clock className="h-3.5 w-3.5 text-[#8b8987]" />
+            <span>{formatClock(topPlayer.clock)}</span>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={depth}
-            onChange={(e) => setDepth(Number(e.target.value))}
-            disabled={analyzing}
-            className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-slate-200"
-          >
-            <option value={10}>Depth 10</option>
-            <option value={12}>Depth 12</option>
-            <option value={14}>Depth 14</option>
-          </select>
+        {/* Practice Banner if active */}
+        {practiceMode && (
+          <div className="ml-8 flex flex-wrap items-center justify-between gap-2 rounded-md bg-[#263829] px-3 py-2 text-xs text-white ring-1 ring-[#81b64c]/50">
+            <span className="flex items-center gap-1.5 font-bold">
+              <Swords className="h-4 w-4 text-[#81b64c]" />
+              {practiceThinking
+                ? 'Stockfish 19 thinking...'
+                : 'Practice vs Stockfish 19 — make a move'}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setPracticeFen(practiceStartFen);
+                  setPracticeHistory([]);
+                }}
+                className="btn-chess-dark flex items-center gap-1 rounded px-2 py-1 text-[11px]"
+              >
+                <RotateCcw className="h-3 w-3" /> Reset
+              </button>
+              <button
+                type="button"
+                onClick={() => setPracticeMode(false)}
+                className="btn-chess-green rounded px-2.5 py-1 text-[11px]"
+              >
+                Exit Practice
+              </button>
+            </div>
+          </div>
+        )}
 
-          <button
-            type="button"
-            disabled={analyzing}
-            onClick={handleRunAnalysis}
-            className="flex items-center gap-1.5 rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
-          >
-            {analyzing ? (
-              <>
-                <Loader2 className="h-3.5 w-3.5 animate-spin" /> {analyzePct}%
-              </>
-            ) : (
-              <>
-                <Cpu className="h-3.5 w-3.5" />{' '}
-                {game.analyzedAt ? 'Re-analizar Stockfish' : 'Analizar con Stockfish'}
-              </>
-            )}
-          </button>
+        {/* EvalBar + Classic Green Chessboard */}
+        <div className="flex items-stretch gap-2">
+          <div className="h-[360px] sm:h-[500px] lg:h-[550px]">
+            <EvalBar cp={displayedEvalCp} mate={displayedEvalMate} orientation={orientation} />
+          </div>
 
-          <a
-            href={game.url}
-            target="_blank"
-            rel="noreferrer"
-            className="flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
-          >
-            Chess.com <ExternalLink className="h-3 w-3" />
-          </a>
+          <div className="flex-1 max-w-[550px] overflow-hidden rounded-[4px] shadow-2xl">
+            <Chessboard
+              options={{
+                id: 'chesscom-review-board',
+                position: displayedFen,
+                boardOrientation: orientation,
+                allowDragging: practiceMode && !practiceThinking,
+                arrows,
+                squareStyles,
+                darkSquareStyle: { backgroundColor: '#779556' },
+                lightSquareStyle: { backgroundColor: '#ebecd0' },
+                squareRenderer: ({ square, children }) => (
+                  <div className="relative h-full w-full">
+                    {children}
+                    {badgeTargetSquare === square && currentAnalysis && (
+                      <div className="pointer-events-none absolute -right-1 -top-1 z-20">
+                        <MoveBadge classification={currentAnalysis.classification} size="board" />
+                      </div>
+                    )}
+                  </div>
+                ),
+                onPieceDrop: ({ sourceSquare, targetSquare }) => {
+                  if (!practiceMode || !targetSquare) return false;
+                  void applyPracticeMove(sourceSquare, targetSquare);
+                  return true;
+                },
+                onSquareClick: ({ square }) => {
+                  if (!practiceMode || practiceThinking) return;
+                  if (!selectedSquare) setSelectedSquare(square);
+                  else if (selectedSquare === square) setSelectedSquare(null);
+                  else {
+                    void applyPracticeMove(selectedSquare, square).then((ok) => {
+                      if (!ok) setSelectedSquare(square);
+                    });
+                  }
+                },
+              }}
+            />
+          </div>
+        </div>
+
+        {/* Bottom Player Bar (exact Image 4!) */}
+        <div className="flex items-center justify-between pl-8 pr-1">
+          <div className="flex items-center gap-2.5">
+            <PawnAvatar size={34} />
+            <div>
+              <div className="flex items-center gap-1.5 text-sm font-bold text-white">
+                <span>{bottomPlayer.name}</span>
+                <span className="text-xs font-normal text-[#9d9b98]">({bottomPlayer.rating})</span>
+                <span className="rounded bg-[#262522] px-1.5 py-0.5 text-[10px] font-bold text-[#81b64c]">
+                  {game.structureTag}
+                </span>
+              </div>
+              {game.sfAccuracy !== null && (
+                <div className="text-[11px] text-[#9d9b98]">
+                  Accuracy: <strong className="text-white">{game.sfAccuracy}%</strong> ·{' '}
+                  <span className="text-[#ca3431]">{game.blundersCount}??</span>{' '}
+                  <span className="text-[#e58f2a]">{game.mistakesCount}?</span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 rounded bg-[#262522] px-3 py-1.5 font-mono text-sm font-bold text-white">
+            <Clock className="h-3.5 w-3.5 text-[#81b64c]" />
+            <span>{formatClock(bottomPlayer.clock)}</span>
+          </div>
         </div>
       </div>
 
-      {/* Main 2-column Layout */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Left: Board + EvalBar + Controls + Eval Chart */}
-        <div className="space-y-3 lg:col-span-7">
-          {practiceMode && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-200">
-              <div className="flex items-center gap-2">
-                <Swords className="h-4 w-4 text-emerald-400" />
-                <span>
-                  <strong>Modo Práctica contra Stockfish 19</strong>{' '}
-                  {practiceThinking ? '· Stockfish pensando...' : '· Mueve una pieza en el tablero'}
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
+      {/* RIGHT: Chess.com Exact Game Review Panel (5/12 — matches Image 4!) */}
+      <div className="flex flex-col overflow-hidden rounded-lg bg-[#262522] shadow-xl lg:col-span-5">
+        {/* Panel Top Header */}
+        <div className="flex items-center justify-between border-b border-[#34322e] bg-[#21201d] px-4 py-3">
+          <Link
+            href="/games"
+            className="rounded p-1 text-[#9d9b98] hover:bg-[#312f2c] hover:text-white"
+            title="Back to Games"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </Link>
+
+          <div className="flex items-center gap-2 text-sm font-black text-white">
+            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#81b64c] text-[11px] text-white">
+              <Star className="h-3 w-3 fill-white" />
+            </span>
+            <span>Game Review</span>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <select
+              value={depth}
+              onChange={(e) => setDepth(Number(e.target.value))}
+              disabled={analyzing}
+              className="rounded bg-[#312f2c] px-1.5 py-1 text-[10px] font-bold text-[#d6d5d1]"
+              title="Stockfish Depth"
+            >
+              <option value={10}>D10</option>
+              <option value={11}>D11</option>
+              <option value={13}>D13</option>
+            </select>
+            <button
+              type="button"
+              disabled={analyzing}
+              onClick={handleRunAnalysis}
+              className="rounded bg-[#312f2c] p-1.5 text-[#81b64c] hover:bg-[#3b3935] disabled:opacity-50"
+              title="Run Stockfish 19 Analysis"
+            >
+              {analyzing ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Cpu className="h-4 w-4" />
+              )}
+            </button>
+            <a
+              href={game.url}
+              target="_blank"
+              rel="noreferrer"
+              className="rounded p-1.5 text-[#9d9b98] hover:bg-[#312f2c] hover:text-white"
+              title="Open on Chess.com"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          </div>
+        </div>
+
+        {/* Analysis Progress Bar if analyzing */}
+        {analyzing && (
+          <div className="border-b border-[#34322e] bg-[#1e1d1a] px-4 py-2">
+            <div className="mb-1 flex justify-between text-[11px] font-bold text-[#81b64c]">
+              <span>Analyzing with Stockfish 19 (depth {depth})...</span>
+              <span>{analyzePct}%</span>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#383633]">
+              <div
+                className="h-full bg-[#81b64c] transition-all"
+                style={{ width: `${analyzePct}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Coach Avatar + Iconic WHITE Speech Bubble (exact Image 4!) */}
+        <div className="p-4 pb-3">
+          <div className="flex items-start gap-3">
+            <CoachAvatar size={56} />
+
+            <div className="relative flex-1 rounded-xl bg-white p-3.5 text-[#262522] shadow-md">
+              <span
+                className="absolute -left-2 top-5 h-0 w-0 border-y-[7px] border-r-[9px] border-y-transparent border-r-white"
+                aria-hidden="true"
+              />
+
+              {practiceMode ? (
+                <div>
+                  <div className="text-[13px] font-extrabold text-[#262522]">
+                    Practice mode active!
+                  </div>
+                  <p className="mt-1 font-mono text-xs text-[#5e5c59]">
+                    {practiceHistory.length > 0
+                      ? practiceHistory.join(' ')
+                      : 'Try finding a stronger continuation from this position.'}
+                  </p>
+                </div>
+              ) : currentAnalysis ? (
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <MoveBadge classification={currentAnalysis.classification} size="sm" />
+                      <span className="text-[13px] font-extrabold text-[#262522]">
+                        {currentAnalysis.san}{' '}
+                        {CHESSCOM_BADGE_META[currentAnalysis.classification].labelEs}
+                      </span>
+                    </div>
+                    <span className="rounded bg-[#ecebe8] px-1.5 py-0.5 font-mono text-xs font-bold text-[#262522]">
+                      {formatEval(currentAnalysis.evalAfter, currentAnalysis.mateAfter)}
+                    </span>
+                  </div>
+
+                  {currentAnalysis.bestMoveSan &&
+                  currentAnalysis.bestMoveSan !== currentAnalysis.san &&
+                  (currentAnalysis.classification === 'blunder' ||
+                    currentAnalysis.classification === 'mistake' ||
+                    currentAnalysis.classification === 'inaccuracy') ? (
+                    <p className="mt-1.5 text-xs text-[#4b4946]">
+                      Mejor jugada:{' '}
+                      <strong className="font-mono text-[#45753c]">
+                        {currentAnalysis.bestMoveSan}
+                      </strong>{' '}
+                      <span className="text-[#ca3431]">(-{(currentAnalysis.cpLoss / 100).toFixed(1)})</span>
+                      {currentAnalysis.pvUci && (
+                        <span className="mt-0.5 block font-mono text-[11px] text-[#73716e]">
+                          {pvUciToSan(currentAnalysis.fenBefore, currentAnalysis.pvUci, 5).join(' ')}
+                        </span>
+                      )}
+                    </p>
+                  ) : (
+                    <p className="mt-1 text-xs text-[#5e5c59]">
+                      {currentAnalysis.opponentPrevSan
+                        ? `Solid response to ${currentAnalysis.opponentPrevSan}.`
+                        : 'Opening theory position.'}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <div>
+                  <div className="text-[13px] font-extrabold text-[#262522]">
+                    {game.analyzedAt
+                      ? 'Ready to review this game!'
+                      : 'Run Stockfish 19 to start Game Review'}
+                  </div>
+                  <p className="mt-0.5 text-xs text-[#5e5c59]">
+                    {game.analyzedAt
+                      ? 'Click Next or use arrow keys (← →) to step through every move.'
+                      : 'Click the CPU icon above or the button below to analyze all moves.'}
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Exact Image 4 Two Side-by-Side Buttons: [ 💡 Explain ] [ → Next ] */}
+          <div className="mt-3 grid grid-cols-2 gap-2.5">
+            {!game.analyzedAt ? (
+              <button
+                type="button"
+                disabled={analyzing}
+                onClick={handleRunAnalysis}
+                className="btn-chess-green col-span-2 flex items-center justify-center gap-2 rounded-md py-2.5 text-sm"
+              >
+                <Cpu className="h-4 w-4" /> Analyze with Stockfish 19
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled={coachLoading}
+                  onClick={() => handleExplainWithCoach()}
+                  className="btn-chess-dark flex items-center justify-center gap-1.5 rounded-md py-2.5 text-xs"
+                >
+                  {coachLoading ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" /> Explaining...
+                    </>
+                  ) : (
+                    <>
+                      <Lightbulb className="h-4 w-4 text-[#f0c15c]" /> Explain
+                    </>
+                  )}
+                </button>
+
                 <button
                   type="button"
                   onClick={() => {
-                    setPracticeFen(practiceStartFen);
-                    setPracticeHistory([]);
+                    setPracticeMode(false);
+                    setPlyIndex((p) => Math.min(totalPlies, p + 1));
                   }}
-                  className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-700"
+                  className="btn-chess-green flex items-center justify-center gap-1.5 rounded-md py-2.5 text-xs"
                 >
-                  <RotateCcw className="h-3 w-3" /> Reiniciar
+                  <ArrowRight className="h-4 w-4" /> Next
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setPracticeMode(false)}
-                  className="rounded bg-emerald-500 px-2.5 py-1 text-[11px] font-semibold text-slate-950 hover:bg-emerald-400"
-                >
-                  Salir de práctica
-                </button>
-              </div>
-            </div>
-          )}
-
-          <div className="flex items-stretch gap-2.5">
-            <div className="h-[360px] sm:h-[480px] lg:h-[520px]">
-              <EvalBar
-                cp={displayedEvalCp}
-                mate={displayedEvalMate}
-                orientation={orientation}
-              />
-            </div>
-
-            <div className="flex-1 max-w-[520px] overflow-hidden rounded-xl border border-slate-700/80 shadow-2xl">
-              <Chessboard
-                options={{
-                  id: 'game-review-board',
-                  position: displayedFen,
-                  boardOrientation: orientation,
-                  allowDragging: practiceMode && !practiceThinking,
-                  arrows,
-                  squareStyles,
-                  darkSquareStyle: { backgroundColor: '#739552' },
-                  lightSquareStyle: { backgroundColor: '#ebecd0' },
-                  onPieceDrop: ({ sourceSquare, targetSquare }) => {
-                    if (!practiceMode || !targetSquare) return false;
-                    void applyPracticeMove(sourceSquare, targetSquare);
-                    return true;
-                  },
-                  onSquareClick: ({ square }) => {
-                    if (!practiceMode || practiceThinking) return;
-                    if (!selectedSquare) {
-                      setSelectedSquare(square);
-                    } else if (selectedSquare === square) {
-                      setSelectedSquare(null);
-                    } else {
-                      void applyPracticeMove(selectedSquare, square).then((ok) => {
-                        if (!ok) setSelectedSquare(square);
-                      });
-                    }
-                  },
-                }}
-              />
-            </div>
+              </>
+            )}
           </div>
 
-          {/* Transport & Practice Buttons */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#141922] px-3 py-2">
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                disabled={practiceMode}
-                onClick={() => setPlyIndex(0)}
-                className="rounded-lg p-1.5 text-slate-300 hover:bg-slate-800 disabled:opacity-30"
-                title="Inicio"
-              >
-                <ChevronFirst className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                disabled={practiceMode || plyIndex === 0}
-                onClick={() => setPlyIndex((p) => Math.max(0, p - 1))}
-                className="rounded-lg p-1.5 text-slate-300 hover:bg-slate-800 disabled:opacity-30"
-                title="Anterior (←)"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              <span className="px-2 font-mono text-xs text-slate-400">
-                {plyIndex} / {totalPlies}
-              </span>
-              <button
-                type="button"
-                disabled={practiceMode || plyIndex >= totalPlies}
-                onClick={() => setPlyIndex((p) => Math.min(totalPlies, p + 1))}
-                className="rounded-lg p-1.5 text-slate-300 hover:bg-slate-800 disabled:opacity-30"
-                title="Siguiente (→)"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                disabled={practiceMode}
-                onClick={() => setPlyIndex(totalPlies)}
-                className="rounded-lg p-1.5 text-slate-300 hover:bg-slate-800 disabled:opacity-30"
-                title="Final"
-              >
-                <ChevronLast className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))}
-                className="ml-1 rounded-lg p-1.5 text-slate-300 hover:bg-slate-800"
-                title="Girar tablero (F)"
-              >
-                <FlipVertical2 className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {analyzedMoves.length > 0 && !practiceMode && (
-                <button
-                  type="button"
-                  onClick={jumpToNextBlunder}
-                  className="flex items-center gap-1 rounded-lg bg-rose-500/15 px-2.5 py-1.5 text-xs font-medium text-rose-300 ring-1 ring-rose-500/30 hover:bg-rose-500/25"
-                >
-                  <AlertTriangle className="h-3.5 w-3.5" /> Siguiente Error
-                </button>
-              )}
-
-              {!practiceMode && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    startPracticeFromHere(
-                      Boolean(
-                        currentAnalysis &&
-                          currentAnalysis.isUserMove &&
-                          (currentAnalysis.classification === 'blunder' ||
-                            currentAnalysis.classification === 'mistake')
-                      )
-                    )
-                  }
-                  className="flex items-center gap-1.5 rounded-lg bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-300 ring-1 ring-emerald-500/40 hover:bg-emerald-500/30"
-                >
-                  <Swords className="h-3.5 w-3.5" /> Repetir esta posición vs Stockfish
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Eval Graph */}
-          {evalChartData.length > 0 && (
-            <div className="rounded-xl border border-slate-800 bg-[#141922] p-3">
-              <div className="mb-1 flex items-center justify-between text-[11px] text-slate-400">
-                <span>Ventaja a lo largo de la partida (haz clic para saltar a una jugada)</span>
-                <span>Blancas arriba · Negras abajo</span>
-              </div>
-              <div className="h-28 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart
-                    data={evalChartData}
-                    onClick={(state) => {
-                      const idx = state?.activeTooltipIndex;
-                      if (typeof idx === 'number' && evalChartData[idx]) {
-                        setPracticeMode(false);
-                        setPlyIndex(evalChartData[idx].ply);
-                      }
-                    }}
+          {/* AI Coach Extended Explanation Drawer (appears when Explain is clicked!) */}
+          {(coachReply || coachError) && (
+            <div className="mt-3 rounded-md border border-[#383633] bg-[#1e1d1a] p-3">
+              {coachError ? (
+                <div className="text-xs text-[#f6cb8b]">
+                  <p>{coachError}</p>
+                  <button
+                    type="button"
+                    onClick={() => window.dispatchEvent(new Event('open-coach-settings'))}
+                    className="mt-1.5 inline-flex items-center gap-1 font-bold text-[#f0c15c] underline"
                   >
-                    <XAxis dataKey="ply" hide />
-                    <YAxis domain={[-8, 8]} hide />
-                    <ReferenceLine y={0} stroke="#475569" strokeDasharray="3 3" />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: '#0f172a',
-                        borderColor: '#334155',
-                        borderRadius: '0.5rem',
-                        fontSize: '11px',
-                      }}
-                      formatter={(value) => [`${Number(value) > 0 ? '+' : ''}${value}`, 'Eval']}
-                      labelFormatter={(_l, payload) => payload?.[0]?.payload?.label || ''}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="eval"
-                      stroke="#38bdf8"
-                      fill="#38bdf8"
-                      fillOpacity={0.2}
-                      strokeWidth={1.75}
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
+                    <KeyRound className="h-3.5 w-3.5" /> Configure API Key
+                  </button>
+                </div>
+              ) : (
+                <div className="max-h-44 space-y-1 overflow-y-auto pr-1">
+                  {renderCoachText(coachReply)}
+                </div>
+              )}
+
+              <div className="mt-2 flex gap-1.5">
+                <input
+                  type="text"
+                  value={coachQuestion}
+                  onChange={(e) => setCoachQuestion(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !coachLoading) handleExplainWithCoach(coachQuestion);
+                  }}
+                  placeholder="Follow-up question..."
+                  className="flex-1 rounded border border-[#3d3b37] bg-[#262522] px-2 py-1 text-xs text-white placeholder:text-[#73716e] focus:border-[#81b64c] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={coachLoading || !coachQuestion.trim()}
+                  onClick={() => handleExplainWithCoach(coachQuestion)}
+                  className="btn-chess-dark rounded px-2 text-[#d6d5d1]"
+                >
+                  <Send className="h-3 w-3" />
+                </button>
               </div>
             </div>
           )}
         </div>
 
-        {/* Right: Current Move Analysis + Move List + AI Coach */}
-        <div className="space-y-4 lg:col-span-5">
-          {/* Selected Move Card */}
-          <div className="rounded-xl border border-slate-800 bg-[#141922] p-4">
-            {practiceMode ? (
-              <div>
-                <h3 className="text-sm font-semibold text-emerald-300">
-                  Línea de práctica ({practiceHistory.length} jugadas)
-                </h3>
-                <p className="mt-1 font-mono text-xs text-slate-300">
-                  {practiceHistory.length > 0 ? practiceHistory.join(' ') : 'Haz tu primera jugada en el tablero.'}
-                </p>
-              </div>
-            ) : currentAnalysis ? (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-base font-bold text-white">
-                      {currentAnalysis.moveNumber}
-                      {currentAnalysis.color === 'w' ? '.' : '...'} {currentAnalysis.san}
-                    </span>
-                    <span
-                      className={`rounded-md px-2 py-0.5 text-xs font-semibold ${CLASS_BADGE[currentAnalysis.classification].bg} ${CLASS_BADGE[currentAnalysis.classification].color}`}
-                    >
-                      {CLASS_BADGE[currentAnalysis.classification].symbol}{' '}
-                      {CLASS_BADGE[currentAnalysis.classification].label}
-                    </span>
-                  </div>
-                  <span className="font-mono text-xs text-slate-300">
-                    Eval: {formatEval(currentAnalysis.evalAfter, currentAnalysis.mateAfter)}
+        {/* Compact 2-Column Move List with Inline Chess.com Circular Badges (exact Image 4!) */}
+        <div className="flex-1 overflow-y-auto border-y border-[#34322e] bg-[#21201d] px-2 py-1.5 max-h-[240px]">
+          <div className="space-y-0.5 font-mono text-xs">
+            {Array.from({ length: Math.ceil(totalPlies / 2) }).map((_, moveRowIdx) => {
+              const whitePly = parsedPlies[moveRowIdx * 2];
+              const blackPly = parsedPlies[moveRowIdx * 2 + 1];
+              const wAnalysis = analyzedMoves[moveRowIdx * 2];
+              const bAnalysis = analyzedMoves[moveRowIdx * 2 + 1];
+
+              return (
+                <div
+                  key={moveRowIdx}
+                  className={`grid grid-cols-12 items-center rounded px-1.5 py-0.5 ${
+                    moveRowIdx % 2 === 0 ? 'bg-[#262522]/60' : ''
+                  }`}
+                >
+                  <span className="col-span-2 text-[11px] text-[#7c7a76]">
+                    {moveRowIdx + 1}.
                   </span>
-                </div>
 
-                {currentAnalysis.opponentPrevSan && (
-                  <p className="text-xs text-slate-400">
-                    Respuesta a <strong className="font-mono text-slate-200">{currentAnalysis.opponentPrevSan}</strong> del rival · Fase:{' '}
-                    <span className="capitalize text-slate-300">{currentAnalysis.phase}</span>
-                  </p>
-                )}
-
-                {currentAnalysis.bestMoveSan &&
-                  currentAnalysis.bestMoveSan !== currentAnalysis.san && (
-                    <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-2.5 text-xs">
-                      <div className="flex items-center justify-between">
-                        <span className="text-emerald-200">
-                          Mejor jugada Stockfish:{' '}
-                          <strong className="font-mono text-sm text-emerald-300">
-                            {currentAnalysis.bestMoveSan}
-                          </strong>
-                        </span>
-                        <span className="font-mono text-rose-300">
-                          -{currentAnalysis.cpLoss} cp
-                        </span>
-                      </div>
-                      {currentAnalysis.pvUci && (
-                        <div className="mt-1 font-mono text-[11px] text-slate-300">
-                          Línea: {pvUciToSan(currentAnalysis.fenBefore, currentAnalysis.pvUci, 6).join(' ')}
-                        </div>
-                      )}
-                    </div>
-                  )}
-              </div>
-            ) : (
-              <p className="text-xs text-slate-400">
-                {plyIndex === 0
-                  ? 'Usa las flechas (← →) o haz clic en cualquier jugada para revisar la partida.'
-                  : 'Pulsa "Analizar con Stockfish" arriba para ver evaluación centipawn, mejores jugadas y detectar tus blunders.'}
-              </p>
-            )}
-          </div>
-
-          {/* Moves List */}
-          <div className="rounded-xl border border-slate-800 bg-[#141922] p-3">
-            <div className="mb-2 flex items-center justify-between text-xs text-slate-400">
-              <span className="font-semibold text-white">Jugadas de la partida</span>
-              <span>{totalPlies} medias jugadas</span>
-            </div>
-            <div className="max-h-64 overflow-y-auto pr-1">
-              <div className="grid grid-cols-1 gap-0.5 font-mono text-xs">
-                {Array.from({ length: Math.ceil(totalPlies / 2) }).map((_, moveRowIdx) => {
-                  const whitePly = parsedPlies[moveRowIdx * 2];
-                  const blackPly = parsedPlies[moveRowIdx * 2 + 1];
-                  const wAnalysis = analyzedMoves[moveRowIdx * 2];
-                  const bAnalysis = analyzedMoves[moveRowIdx * 2 + 1];
-
-                  return (
-                    <div
-                      key={moveRowIdx}
-                      className="grid grid-cols-12 items-center rounded px-1.5 py-0.5 hover:bg-slate-800/40"
+                  {whitePly && (
+                    <button
+                      id={`ply-btn-${whitePly.ply}`}
+                      type="button"
+                      onClick={() => {
+                        setPracticeMode(false);
+                        setPlyIndex(whitePly.ply);
+                      }}
+                      className={`col-span-5 flex items-center gap-1.5 rounded px-1.5 py-1 text-left transition ${
+                        plyIndex === whitePly.ply && !practiceMode
+                          ? 'bg-[#484642] font-bold text-white'
+                          : 'text-[#d6d5d1] hover:bg-[#312f2c]'
+                      }`}
                     >
-                      <span className="col-span-2 text-slate-500">{moveRowIdx + 1}.</span>
+                      {wAnalysis && <MoveBadge classification={wAnalysis.classification} size="xs" />}
+                      <span>{whitePly.san}</span>
+                    </button>
+                  )}
 
-                      {whitePly && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPracticeMode(false);
-                            setPlyIndex(whitePly.ply);
-                          }}
-                          className={`col-span-5 flex items-center justify-between rounded px-2 py-1 text-left transition ${
-                            plyIndex === whitePly.ply && !practiceMode
-                              ? 'bg-emerald-500/25 text-white ring-1 ring-emerald-500/50'
-                              : 'text-slate-200 hover:bg-slate-800'
-                          }`}
-                        >
-                          <span>{whitePly.san}</span>
-                          {wAnalysis && (
-                            <span
-                              className={`text-[10px] font-bold ${CLASS_BADGE[wAnalysis.classification].color}`}
-                            >
-                              {CLASS_BADGE[wAnalysis.classification].symbol}
-                            </span>
-                          )}
-                        </button>
-                      )}
+                  {blackPly && (
+                    <button
+                      id={`ply-btn-${blackPly.ply}`}
+                      type="button"
+                      onClick={() => {
+                        setPracticeMode(false);
+                        setPlyIndex(blackPly.ply);
+                      }}
+                      className={`col-span-5 flex items-center gap-1.5 rounded px-1.5 py-1 text-left transition ${
+                        plyIndex === blackPly.ply && !practiceMode
+                          ? 'bg-[#484642] font-bold text-white'
+                          : 'text-[#d6d5d1] hover:bg-[#312f2c]'
+                      }`}
+                    >
+                      {bAnalysis && <MoveBadge classification={bAnalysis.classification} size="xs" />}
+                      <span>{blackPly.san}</span>
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
 
-                      {blackPly && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPracticeMode(false);
-                            setPlyIndex(blackPly.ply);
-                          }}
-                          className={`col-span-5 flex items-center justify-between rounded px-2 py-1 text-left transition ${
-                            plyIndex === blackPly.ply && !practiceMode
-                              ? 'bg-emerald-500/25 text-white ring-1 ring-emerald-500/50'
-                              : 'text-slate-200 hover:bg-slate-800'
-                          }`}
-                        >
-                          <span>{blackPly.san}</span>
-                          {bAnalysis && (
-                            <span
-                              className={`text-[10px] font-bold ${CLASS_BADGE[bAnalysis.classification].color}`}
-                            >
-                              {CLASS_BADGE[bAnalysis.classification].symbol}
-                            </span>
-                          )}
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+        {/* Bicolor Chess.com Evaluation Chart (exact Image 4!) */}
+        {evalChartData.length > 0 && (
+          <div className="bg-[#1e1d1a] px-3 pt-2 pb-1">
+            <div className="h-20 w-full cursor-pointer">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart
+                  data={evalChartData}
+                  onClick={(state) => {
+                    const idx = state?.activeTooltipIndex;
+                    if (typeof idx === 'number' && evalChartData[idx]) {
+                      setPracticeMode(false);
+                      setPlyIndex(evalChartData[idx].ply);
+                    }
+                  }}
+                >
+                  <XAxis dataKey="ply" hide />
+                  <YAxis domain={[-8, 8]} hide />
+                  <ReferenceLine y={0} stroke="#5c5954" />
+                  {plyIndex > 0 && (
+                    <ReferenceLine x={plyIndex} stroke="#81b64c" strokeWidth={2} />
+                  )}
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: '#262522',
+                      borderColor: '#3d3b37',
+                      borderRadius: '6px',
+                      fontSize: '11px',
+                    }}
+                    formatter={(value) => [`${Number(value) > 0 ? '+' : ''}${value}`, 'Eval']}
+                    labelFormatter={(_l, payload) => payload?.[0]?.payload?.label || ''}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="eval"
+                    stroke="#ffffff"
+                    fill="#ffffff"
+                    fillOpacity={0.85}
+                    baseValue={-8}
+                    strokeWidth={1.5}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
             </div>
           </div>
+        )}
 
-          {/* AI Coach Panel */}
-          <CoachPanel
-            mode="position"
-            title="Coach IA — Análisis de esta jugada"
-            buttonLabel="¿Cuál era el mejor plan aquí?"
-            context={coachContext}
-          />
+        {/* Bottom Chess.com Transport Controls Bar (exact Image 4!) */}
+        <div className="space-y-2 border-t border-[#34322e] bg-[#262522] p-3">
+          <div className="grid grid-cols-5 gap-1.5">
+            <button
+              type="button"
+              disabled={practiceMode}
+              onClick={() => setPlyIndex(0)}
+              className="btn-chess-dark flex items-center justify-center rounded py-2"
+              title="Start"
+            >
+              <ChevronFirst className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              disabled={practiceMode || plyIndex === 0}
+              onClick={() => setPlyIndex((p) => Math.max(0, p - 1))}
+              className="btn-chess-dark flex items-center justify-center rounded py-2"
+              title="Previous (←)"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                startPracticeFromHere(
+                  Boolean(
+                    currentAnalysis &&
+                      currentAnalysis.isUserMove &&
+                      (currentAnalysis.classification === 'blunder' ||
+                        currentAnalysis.classification === 'mistake')
+                  )
+                )
+              }
+              className="btn-chess-dark flex items-center justify-center rounded py-2 text-[#81b64c]"
+              title="Replay / Practice this position vs Stockfish"
+            >
+              <Play className="h-4 w-4 fill-current" />
+            </button>
+            <button
+              type="button"
+              disabled={practiceMode || plyIndex >= totalPlies}
+              onClick={() => setPlyIndex((p) => Math.min(totalPlies, p + 1))}
+              className="btn-chess-dark flex items-center justify-center rounded py-2"
+              title="Next (→)"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              disabled={practiceMode}
+              onClick={() => setPlyIndex(totalPlies)}
+              className="btn-chess-dark flex items-center justify-center rounded py-2"
+              title="End"
+            >
+              <ChevronLast className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-center gap-5 pt-0.5 text-xs font-bold text-[#9d9b98]">
+            {analyzedMoves.length > 0 && (
+              <button
+                type="button"
+                onClick={jumpToNextBlunder}
+                className="flex items-center gap-1 hover:text-[#e58f2a]"
+              >
+                <AlertTriangle className="h-3.5 w-3.5 text-[#e58f2a]" /> Next Error
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() =>
+                startPracticeFromHere(
+                  Boolean(
+                    currentAnalysis &&
+                      currentAnalysis.isUserMove &&
+                      (currentAnalysis.classification === 'blunder' ||
+                        currentAnalysis.classification === 'mistake')
+                  )
+                )
+              }
+              className="flex items-center gap-1 hover:text-[#81b64c]"
+            >
+              <Swords className="h-3.5 w-3.5 text-[#81b64c]" /> Practice Position
+            </button>
+            <button
+              type="button"
+              onClick={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))}
+              className="flex items-center gap-1 hover:text-white"
+            >
+              <FlipVertical2 className="h-3.5 w-3.5" /> Flip
+            </button>
+          </div>
         </div>
       </div>
     </div>

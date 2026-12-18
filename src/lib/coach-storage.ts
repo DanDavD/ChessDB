@@ -56,4 +56,5 @@ export function loadSavedUsername(): string {
 export function saveActiveUsername(username: string) {
   if (typeof window === 'undefined') return;
   localStorage.setItem(USER_STORAGE_KEY, username.trim().toLowerCase());
+  window.dispatchEvent(new Event('active-user-updated'));
 }

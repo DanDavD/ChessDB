@@ -425,6 +425,30 @@ export async function GET(req: NextRequest) {
       count: Number(r.cnt),
     }));
 
+    // Recent 12 games for the Chess.com-style Game History table on Overview
+    const recentGames = [...games]
+      .reverse()
+      .slice(0, 12)
+      .map((g) => ({
+        id: String(g.id),
+        timeClass: String(g.time_class),
+        endTime: Number(g.end_time),
+        userColor: String(g.user_color) as 'white' | 'black',
+        userRating: Number(g.user_rating),
+        opponentUsername: String(g.opponent_username),
+        opponentRating: Number(g.opponent_rating),
+        result: String(g.result) as 'win' | 'loss' | 'draw',
+        termination: String(g.termination),
+        openingName: String(g.opening_name),
+        structureTag: String(g.structure_tag),
+        chesscomAccuracy: g.chesscom_accuracy !== null ? Number(g.chesscom_accuracy) : null,
+        sfAccuracy: g.sf_accuracy !== null ? Number(g.sf_accuracy) : null,
+        blundersCount: Number(g.blunders_count),
+        mistakesCount: Number(g.mistakes_count),
+        movesCount: Number(g.moves_count),
+        analyzedAt: g.analyzed_at !== null ? Number(g.analyzed_at) : null,
+      }));
+
     return NextResponse.json({
       activeUsername: username,
       players,
@@ -450,6 +474,7 @@ export async function GET(req: NextRequest) {
             : null,
         colorStats,
       },
+      recentGames,
       ratingTrend,
       structureBreakdown,
       openingBreakdown,

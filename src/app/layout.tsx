@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { Geist, Geist_Mono } from 'next/font/google';
 import './globals.css';
-import { Navbar } from '@/components/Navbar';
+import { Sidebar } from '@/components/Sidebar';
 
 const geistSans = Geist({
   variable: '--font-geist-sans',
@@ -14,9 +14,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'ChessCoach Lab — Tu Asistente Personal de Ajedrez',
+  title: 'ChessDB — Personal Chess Coach & Analytics',
   description:
-    'Sincroniza tu cuenta de Chess.com, analiza partidas con Stockfish 19, detecta tus blunders en KID/KIA y entrena tus debilidades con un Coach IA.',
+    'Chess.com-style personal database, Stockfish 19 Game Review, KID/KIA stats, blunder trainer, and AI Coach.',
 };
 
 export default function RootLayout({
@@ -29,9 +29,11 @@ export default function RootLayout({
       lang="es"
       className={`${geistSans.variable} ${geistMono.variable} dark h-full antialiased`}
     >
-      <body className="min-h-full bg-[#0b0f15] text-slate-100 font-sans flex flex-col">
-        <Navbar />
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6">{children}</main>
+      <body className="min-h-full bg-[#302e2b] text-white font-sans">
+        <Sidebar />
+        <div className="min-h-screen md:pl-[166px]">
+          <main className="mx-auto w-full max-w-[1260px] px-4 py-5">{children}</main>
+        </div>
       </body>
     </html>
   );

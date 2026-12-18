@@ -1,34 +1,90 @@
 @import "tailwindcss";
 
 :root {
-  --background: #0b0f15;
-  --foreground: #f1f5f9;
+  --bg-canvas: #302e2b;
+  --bg-sidebar: #262522;
+  --bg-panel: #262522;
+  --bg-card: #21201d;
+  --bg-elevated: #312f2c;
+  --bg-hover: #3b3935;
+  --border-subtle: #3d3b37;
+  --text-primary: #ffffff;
+  --text-secondary: #c3c2be;
+  --text-muted: #8b8987;
+  --chess-green: #81b64c;
+  --chess-green-hover: #95c95e;
+  --chess-green-shadow: #45753c;
+  --chess-red: #ca3431;
+  --chess-orange: #e58f2a;
+  --chess-yellow: #f0c15c;
+  --chess-blue: #4b9cd3;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
+  --color-background: var(--bg-canvas);
+  --color-foreground: var(--text-primary);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
+  background: var(--bg-canvas);
+  color: var(--text-primary);
 }
 
-/* Custom sleek scrollbars */
+/* Chess.com 3D tactile buttons */
+.btn-chess-green {
+  background-color: #81b64c;
+  color: #ffffff;
+  font-weight: 700;
+  box-shadow: 0 4px 0 0 #45753c;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.25);
+  transition: background-color 120ms ease, transform 80ms ease, box-shadow 80ms ease;
+}
+.btn-chess-green:hover:not(:disabled) {
+  background-color: #95c95e;
+}
+.btn-chess-green:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 0 #45753c;
+}
+.btn-chess-green:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-chess-dark {
+  background-color: #3c3a37;
+  color: #e8e6e3;
+  font-weight: 600;
+  box-shadow: 0 3px 0 0 #23221f;
+  transition: background-color 120ms ease, transform 80ms ease, box-shadow 80ms ease;
+}
+.btn-chess-dark:hover:not(:disabled) {
+  background-color: #494743;
+  color: #ffffff;
+}
+.btn-chess-dark:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: 0 2px 0 0 #23221f;
+}
+.btn-chess-dark:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Chess.com scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #0d1117;
+  background: #21201d;
 }
 ::-webkit-scrollbar-thumb {
-  background: #273244;
+  background: #464440;
   border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #3b4b64;
+  background: #5c5954;
 }
