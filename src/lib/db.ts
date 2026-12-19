@@ -156,6 +156,41 @@ export async function ensureSchema(): Promise<Client> {
     );
 
     CREATE INDEX IF NOT EXISTS idx_drills_user ON drills(username, next_review_at);
+
+    CREATE TABLE IF NOT EXISTS repertoire_lines (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      username TEXT NOT NULL DEFAULT 'default',
+      title TEXT NOT NULL,
+      system TEXT NOT NULL,
+      color TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'custom',
+      pgn TEXT NOT NULL,
+      notes TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_rep_lines_user ON repertoire_lines(username, system);
+
+    CREATE TABLE IF NOT EXISTS lesson_progress (
+      lesson_id TEXT NOT NULL,
+      username TEXT NOT NULL DEFAULT 'default',
+      completed_count INTEGER NOT NULL DEFAULT 0,
+      best_accuracy INTEGER NOT NULL DEFAULT 0,
+      streak INTEGER NOT NULL DEFAULT 0,
+      next_review_at INTEGER NOT NULL DEFAULT 0,
+      last_practiced_at INTEGER,
+      PRIMARY KEY (lesson_id, username)
+    );
+
+    CREATE TABLE IF NOT EXISTS daily_puzzle_completions (
+      date_key TEXT NOT NULL,
+      puzzle_id TEXT NOT NULL,
+      username TEXT NOT NULL DEFAULT 'default',
+      system TEXT NOT NULL,
+      solved INTEGER NOT NULL DEFAULT 1,
+      completed_at INTEGER NOT NULL,
+      PRIMARY KEY (date_key, puzzle_id, username)
+    );
   `);
 
   schemaInitialized = true;

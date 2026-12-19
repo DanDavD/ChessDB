@@ -1092,6 +1092,21 @@ export default function DashboardPage() {
                 </div>
 
                 <Link
+                  href="/repertoire"
+                  className="flex items-center gap-3.5 rounded-lg bg-gradient-to-r from-[#2e4532] to-[#312f2c] p-3.5 ring-1 ring-[#81b64c]/40 transition hover:brightness-110"
+                >
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#81b64c] text-sm font-black text-white">
+                    KI
+                  </div>
+                  <div>
+                    <div className="text-sm font-bold text-white">KID / KIA Mastery Lab</div>
+                    <div className="text-[11px] text-[#c9e8a8]">
+                      10 interactive plans, knight attacks, f5/e5 &amp; rival scout
+                    </div>
+                  </div>
+                </Link>
+
+                <Link
                   href="/coach"
                   className="flex items-center gap-3.5 rounded-lg bg-[#312f2c] p-3.5 transition hover:bg-[#3b3935]"
                 >

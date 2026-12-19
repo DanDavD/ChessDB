@@ -364,11 +364,13 @@ function TrainerContent() {
 
             <div className="max-w-[560px] overflow-hidden rounded-[4px] shadow-2xl">
               <Chessboard
+                key={`puzzle-${currentDrill.id}`}
                 options={{
-                  id: 'chesscom-puzzle-board',
+                  id: `chesscom-puzzle-board-${currentDrill.id}`,
                   position: boardFen || currentDrill.fen,
                   boardOrientation: currentDrill.userColor,
                   allowDragging: status !== 'checking' && !sparThinking,
+                  animationDurationInMs: 160,
                   arrows,
                   squareStyles,
                   darkSquareStyle: { backgroundColor: '#779556' },

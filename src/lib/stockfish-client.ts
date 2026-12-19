@@ -67,6 +67,207 @@ class StockfishEngine {
     return task;
   }
 
+  /**
+   * Plays a human-like move calibrated to `targetElo` (e.g. opponentAvgElo + 200 = ~1200 Elo).
+   * 1. First checks `opponentBook` built from your actual Chess.com opponents' habits.
+   * 2. Otherwise queries Stockfish MultiPV=5 at Elo-scaled depth and samples a natural human move
+   *    (so a 1000-Elo player can actually beat a 1200-Elo bot instead of facing 3600 Stockfish!).
+   */
+  public playHumanMove(
+    fen: string,
+    targetElo: number,
+    opponentBook?: Record<string, { uci: string; weight: number }[]>
+  ): Promise<{ uci: string | null; cp: number; mate: number | null; fromOpponentBook: boolean }> {
+    const task = this.busy.then(() => this._playHumanMoveImmediate(fen, targetElo, opponentBook));
+    this.busy = task.catch(() => {});
+    return task;
+  }
+
+  private async _playHumanMoveImmediate(
+    fen: string,
+    targetElo: number,
+    opponentBook?: Record<string, { uci: string; weight: number }[]>
+  ): Promise<{ uci: string | null; cp: number; mate: number | null; fromOpponentBook: boolean }> {
+    try {
+      const chess = new Chess(fen);
+      if (chess.isGameOver()) {
+        return { uci: null, cp: 0, mate: null, fromOpponentBook: false };
+      }
+
+      // 1. Check real Chess.com opponent opening book (80% probability to mimic real opponents!)
+      if (opponentBook) {
+        const epd = fenToEpd(fen);
+        const candidates = opponentBook[epd];
+        if (candidates && candidates.length > 0 && Math.random() < 0.8) {
+          const totalW = candidates.reduce((s, c) => s + c.weight, 0);
+          let r = Math.random() * totalW;
+          for (const c of candidates) {
+            r -= c.weight;
+            if (r <= 0) {
+              // Verify legal
+              const test = new Chess(fen);
+              try {
+                const m = test.move({
+                  from: c.uci.slice(0, 2),
+                  to: c.uci.slice(2, 4),
+                  promotion: c.uci.length > 4 ? c.uci[4] : 'q',
+                });
+                if (m) {
+                  const quickEval = await this._evaluateImmediate(fen, 8);
+                  return {
+                    uci: c.uci,
+                    cp: quickEval.cp,
+                    mate: quickEval.mate,
+                    fromOpponentBook: true,
+                  };
+                }
+              } catch {
+                // fall through to engine
+              }
+              break;
+            }
+          }
+        }
+      }
+    } catch {
+      return { uci: null, cp: 0, mate: null, fromOpponentBook: false };
+    }
+
+    await this.ensureWorker();
+    const w = this.worker!;
+    const turn = fen.split(' ')[1] === 'b' ? 'b' : 'w';
+
+    // Calibrate search depth & candidate spread strictly to targetElo
+    const depth =
+      targetElo < 950
+        ? 4
+        : targetElo < 1250
+          ? 5
+          : targetElo < 1500
+            ? 6
+            : targetElo < 1800
+              ? 8
+              : 11;
+
+    const candidates = await new Promise<{ uci: string; moverCp: number; whiteCp: number; whiteMate: number | null }[]>((resolve) => {
+      const pvMap = new Map<number, { uci: string; moverCp: number; whiteCp: number; whiteMate: number | null }>();
+      let finished = false;
+
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        w.removeEventListener('message', handler);
+        w.postMessage('setoption name MultiPV value 1');
+        const sorted = Array.from(pvMap.entries())
+          .sort((a, b) => a[0] - b[0])
+          .map(([, val]) => val);
+        resolve(sorted);
+      };
+
+      const timeout = setTimeout(() => {
+        w.postMessage('stop');
+        finish();
+      }, 8000);
+
+      const handler = (e: MessageEvent) => {
+        const line = typeof e.data === 'string' ? e.data : String(e.data ?? '');
+        if (line.startsWith('info ') && line.includes(' multipv ') && line.includes(' pv ')) {
+          const mpvMatch = line.match(/\bmultipv (\d+)/);
+          const cpMatch = line.match(/\bscore cp (-?\d+)/);
+          const mateMatch = line.match(/\bscore mate (-?\d+)/);
+          const pvMatch = line.match(/\bpv ([a-h][1-8][a-h][1-8][qrbn]?)/);
+          if (mpvMatch && pvMatch) {
+            const idx = parseInt(mpvMatch[1], 10);
+            const uci = pvMatch[1];
+            let moverCp = 0;
+            let whiteCp = 0;
+            let whiteMate: number | null = null;
+            if (cpMatch) {
+              moverCp = parseInt(cpMatch[1], 10);
+              whiteCp = turn === 'w' ? moverCp : -moverCp;
+            } else if (mateMatch) {
+              const rawMate = parseInt(mateMatch[1], 10);
+              moverCp = rawMate > 0 ? 10000 : -10000;
+              whiteMate = turn === 'w' ? rawMate : -rawMate;
+              whiteCp = whiteMate > 0 ? 10000 : -10000;
+            }
+            pvMap.set(idx, { uci, moverCp, whiteCp, whiteMate });
+          }
+        } else if (line.startsWith('bestmove ')) {
+          clearTimeout(timeout);
+          const parts = line.split(/\s+/);
+          if (pvMap.size === 0 && parts[1] && parts[1] !== '(none)') {
+            pvMap.set(1, { uci: parts[1], moverCp: 0, whiteCp: 0, whiteMate: null });
+          }
+          finish();
+        }
+      };
+
+      w.addEventListener('message', handler);
+      w.postMessage('setoption name MultiPV value 5');
+      w.postMessage(`position fen ${fen}`);
+      w.postMessage(`go depth ${depth}`);
+    });
+
+    if (candidates.length === 0) {
+      return { uci: null, cp: 0, mate: null, fromOpponentBook: false };
+    }
+
+    const best = candidates[0];
+    // Pick a human move according to Elo band
+    const maxAllowedDrop =
+      targetElo <= 950
+        ? 260
+        : targetElo <= 1150
+          ? 200
+          : targetElo <= 1350
+            ? 145
+            : targetElo <= 1600
+              ? 90
+              : targetElo <= 1900
+                ? 45
+                : 15;
+
+    const topMoveProb =
+      targetElo <= 950
+        ? 0.4
+        : targetElo <= 1150
+          ? 0.5
+          : targetElo <= 1350
+            ? 0.62
+            : targetElo <= 1600
+              ? 0.74
+              : targetElo <= 1900
+                ? 0.86
+                : 0.96;
+
+    // Never pass up an obvious mate-in-1 if Elo >= 1000
+    if (best.moverCp >= 9999 && targetElo >= 1000) {
+      return { uci: best.uci, cp: best.whiteCp, mate: best.whiteMate, fromOpponentBook: false };
+    }
+
+    if (Math.random() < topMoveProb || candidates.length === 1) {
+      return { uci: best.uci, cp: best.whiteCp, mate: best.whiteMate, fromOpponentBook: false };
+    }
+
+    // Otherwise sample among realistic human inaccuracies (2nd..5th best within maxAllowedDrop)
+    const plausible = candidates
+      .slice(1)
+      .filter((c) => best.moverCp - c.moverCp <= maxAllowedDrop);
+
+    const chosen =
+      plausible.length > 0
+        ? plausible[Math.floor(Math.random() * plausible.length)]
+        : best;
+
+    return {
+      uci: chosen.uci,
+      cp: best.whiteCp,
+      mate: best.whiteMate,
+      fromOpponentBook: false,
+    };
+  }
+
   private async _evaluateImmediate(fen: string, depth: number): Promise<PositionEval> {
     // Handle terminal positions without asking Stockfish
     try {

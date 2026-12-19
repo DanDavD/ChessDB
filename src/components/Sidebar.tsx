@@ -146,8 +146,12 @@ export function Sidebar() {
           {/* Highlighted Repertoire Badge (like "Year in Chess" pill in Chess.com sidebar!) */}
           <div className="mt-3 px-2">
             <Link
-              href="/trainer"
-              className="flex items-center gap-2.5 rounded-md bg-gradient-to-r from-[#2c4430] to-[#263829] px-2.5 py-2 text-[13px] font-bold text-white ring-1 ring-[#81b64c]/30 transition hover:brightness-110"
+              href="/repertoire"
+              className={`flex items-center gap-2.5 rounded-md bg-gradient-to-r from-[#2c4430] to-[#263829] px-2.5 py-2 text-[13px] font-bold text-white transition hover:brightness-110 ${
+                pathname.startsWith('/repertoire')
+                  ? 'ring-2 ring-[#81b64c]'
+                  : 'ring-1 ring-[#81b64c]/35'
+              }`}
             >
               <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-[#81b64c] text-[10px] font-black text-white">
                 KI
