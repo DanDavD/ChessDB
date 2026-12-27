@@ -16,6 +16,8 @@ import {
 } from 'lucide-react';
 import { EvalBar } from '@/components/EvalBar';
 import { fenToEpd, formatEval, uciToSan } from '@/lib/chess-utils';
+import { playSoundForMove } from '@/lib/chess-sounds';
+import { useLiveEval } from '@/lib/use-live-eval';
 import { loadSavedUsername } from '@/lib/coach-storage';
 import { getStockfishEngine } from '@/lib/stockfish-client';
 import type { OpeningRecord } from '@/lib/types';
@@ -79,8 +81,7 @@ export default function OpeningsPage() {
   const [searchResults, setSearchResults] = useState<OpeningRecord[]>([]);
   const [searching, setSearching] = useState(false);
 
-  const [evalCp, setEvalCp] = useState(20);
-  const [evalMate, setEvalMate] = useState<number | null>(null);
+  const liveEval = useLiveEval(fen, true, 9);
   const [bestMoveSan, setBestMoveSan] = useState<string | null>(null);
   const [evaluating, setEvaluating] = useState(false);
 
@@ -142,6 +143,7 @@ export default function OpeningsPage() {
     try {
       const m = chess.move({ from, to, promotion: 'q' });
       if (!m) return false;
+      playSoundForMove(m);
       refreshFromChess();
       return true;
     } catch {
@@ -152,7 +154,10 @@ export default function OpeningsPage() {
   function makeSanMove(san: string) {
     try {
       const m = chess.move(san);
-      if (m) refreshFromChess();
+      if (m) {
+        playSoundForMove(m);
+        refreshFromChess();
+      }
     } catch {
       // ignore
     }
@@ -173,8 +178,6 @@ export default function OpeningsPage() {
     setEvaluating(true);
     try {
       const ev = await getStockfishEngine().evaluate(fen, 13);
-      setEvalCp(ev.cp);
-      setEvalMate(ev.mate);
       setBestMoveSan(uciToSan(fen, ev.bestMove));
     } finally {
       setEvaluating(false);
@@ -219,7 +222,7 @@ export default function OpeningsPage() {
         <div className="space-y-2.5 lg:col-span-6">
           <div className="flex items-stretch gap-2">
             <div className="h-[360px] sm:h-[490px]">
-              <EvalBar cp={evalCp} mate={evalMate} orientation={orientation} />
+              <EvalBar cp={liveEval.cp} mate={liveEval.mate} orientation={orientation} />
             </div>
             <div className="flex-1 max-w-[490px] overflow-hidden rounded-[4px] shadow-2xl">
               <Chessboard
@@ -298,7 +301,7 @@ export default function OpeningsPage() {
               </span>
               {bestMoveSan && (
                 <span className="rounded bg-[#81b64c]/20 px-2 py-0.5 font-mono text-xs font-bold text-[#95c95e]">
-                  SF: {bestMoveSan} ({formatEval(evalCp, evalMate)})
+                  SF: {bestMoveSan} ({formatEval(liveEval.cp, liveEval.mate)})
                 </span>
               )}
             </div>

@@ -4,66 +4,62 @@ import type { MoveClassification } from '@/lib/types';
 
 export const CHESSCOM_BADGE_META: Record<
   MoveClassification,
-  { symbol: string; label: string; labelEs: string; bg: string; textColor: string; ring: string }
+  { symbol: string; label: string; labelEn: string; bg: string; lip: string }
 > = {
   book: {
-    symbol: '📖',
+    symbol: 'book',
     label: 'Book',
-    labelEs: 'es de libro',
+    labelEn: 'is a book move',
     bg: '#a88865',
-    textColor: '#ffffff',
-    ring: '#8c6f50',
+    lip: '#856a4c',
   },
   best: {
-    symbol: '★',
+    symbol: 'best',
     label: 'Best',
-    labelEs: 'es la mejor',
-    bg: '#81b64c',
-    textColor: '#ffffff',
-    ring: '#5d9948',
+    labelEn: 'is best',
+    bg: '#96bc4b',
+    lip: '#769638',
   },
   excellent: {
-    symbol: '!',
+    symbol: 'excellent',
     label: 'Excellent',
-    labelEs: 'es excelente',
+    labelEn: 'is excellent',
     bg: '#96bc4b',
-    textColor: '#ffffff',
-    ring: '#6f9133',
+    lip: '#769638',
   },
   good: {
-    symbol: '✓',
+    symbol: 'good',
     label: 'Good',
-    labelEs: 'es buena',
+    labelEn: 'is good',
     bg: '#96af8b',
-    textColor: '#ffffff',
-    ring: '#748d6a',
+    lip: '#758c6c',
   },
   inaccuracy: {
-    symbol: '?!',
+    symbol: 'inaccuracy',
     label: 'Inaccuracy',
-    labelEs: 'es una imprecisión',
+    labelEn: 'is an inaccuracy',
     bg: '#f0c15c',
-    textColor: '#262522',
-    ring: '#c79b3c',
+    lip: '#c99b38',
   },
   mistake: {
-    symbol: '?',
+    symbol: 'mistake',
     label: 'Mistake',
-    labelEs: 'es un error',
+    labelEn: 'is a mistake',
     bg: '#e58f2a',
-    textColor: '#ffffff',
-    ring: '#b86d16',
+    lip: '#bc6f18',
   },
   blunder: {
-    symbol: '??',
+    symbol: 'blunder',
     label: 'Blunder',
-    labelEs: 'es un blunder',
+    labelEn: 'is a blunder',
     bg: '#ca3431',
-    textColor: '#ffffff',
-    ring: '#992220',
+    lip: '#9d2320',
   },
 };
 
+/**
+ * Exact Chess.com Game Review circular SVG badges (matching official icon sprite).
+ */
 export function MoveBadge({
   classification,
   size = 'sm',
@@ -72,60 +68,160 @@ export function MoveBadge({
   size?: 'xs' | 'sm' | 'md' | 'board';
 }) {
   const meta = CHESSCOM_BADGE_META[classification];
-  const sizeClass =
-    size === 'xs'
-      ? 'h-4 w-4 text-[9px]'
-      : size === 'sm'
-        ? 'h-5 w-5 text-[10px]'
-        : size === 'board'
-          ? 'h-6 w-6 text-[11px] shadow-md ring-2 ring-black/25'
-          : 'h-6 w-6 text-xs';
+  const px =
+    size === 'xs' ? 16 : size === 'sm' ? 20 : size === 'board' ? 26 : 24;
 
   return (
-    <span
-      className={`inline-flex shrink-0 items-center justify-center rounded-full font-extrabold leading-none select-none ${sizeClass}`}
-      style={{ backgroundColor: meta.bg, color: meta.textColor }}
-      title={meta.label}
+    <svg
+      width={px}
+      height={px}
+      viewBox="0 0 64 64"
+      className={`inline-block shrink-0 select-none ${
+        size === 'board' ? 'drop-shadow-[0_2px_4px_rgba(0,0,0,0.45)]' : ''
+      }`}
+      aria-label={meta.label}
+      role="img"
     >
-      {meta.symbol}
-    </span>
+      {/* Bottom 3D lip */}
+      <circle cx="32" cy="34" r="29" fill={meta.lip} />
+      {/* Main badge circle */}
+      <circle cx="32" cy="31" r="29" fill={meta.bg} />
+
+      {/* Exact Chess.com white icon glyph */}
+      {classification === 'best' && (
+        <path
+          d="M32 13.5l5.1 10.6 11.7 1.6-8.5 8.2 2.1 11.6L32 39.9l-10.4 5.6 2.1-11.6-8.5-8.2 11.7-1.6z"
+          fill="#ffffff"
+          stroke="#ffffff"
+          strokeWidth="2.5"
+          strokeLinejoin="round"
+        />
+      )}
+
+      {(classification === 'excellent' || classification === 'good') && (
+        <path
+          d="M17.5 32.5l9.5 9.5 19.5-20"
+          fill="none"
+          stroke="#ffffff"
+          strokeWidth="7.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      )}
+
+      {classification === 'book' && (
+        <g fill="#ffffff">
+          {/* Left page */}
+          <path d="M15 20.5c5.5-2.2 11-1.5 15.2 1.2v24.5c-4.2-2.2-9.7-2.7-15.2-.8V20.5z" />
+          {/* Right page */}
+          <path d="M49 20.5c-5.5-2.2-11-1.5-15.2 1.2v24.5c4.2-2.2 9.7-2.7 15.2-.8V20.5z" />
+        </g>
+      )}
+
+      {classification === 'mistake' && (
+        <g fill="#ffffff">
+          <path d="M22.8 22.8c.5-5.7 4.7-9.3 10.6-9.3 6.2 0 10.3 3.4 10.3 8.5 0 3.7-1.9 6-5.2 7.8-2.3 1.3-3.1 2.2-3.1 4.4v1.4h-7.2v-2.1c0-3.9 1.6-6.2 4.9-8 2.2-1.2 3.1-2.1 3.1-3.6 0-1.6-1.2-2.7-3.1-2.7-2 0-3.3 1.2-3.6 3.6h-6.7z" />
+          <rect x="28" y="40.5" width="7.6" height="7.6" rx="1.6" />
+        </g>
+      )}
+
+      {classification === 'blunder' && (
+        <g fill="#ffffff">
+          {/* Left ? */}
+          <path d="M12.2 23.6c.4-5 3.9-8.1 9-8.1 5.2 0 8.6 2.9 8.6 7.3 0 3.2-1.5 5.2-4.4 6.7-1.9 1.1-2.5 1.8-2.5 3.7v1.1h-6.1v-1.7c0-3.3 1.4-5.3 4.1-6.8 1.8-1 2.5-1.7 2.5-3 0-1.3-1-2.2-2.5-2.2-1.7 0-2.7 1-3 3h-5.7z" />
+          <rect x="16.8" y="38.8" width="6.4" height="6.4" rx="1.3" />
+          {/* Right ? */}
+          <path d="M33.2 23.6c.4-5 3.9-8.1 9-8.1 5.2 0 8.6 2.9 8.6 7.3 0 3.2-1.5 5.2-4.4 6.7-1.9 1.1-2.5 1.8-2.5 3.7v1.1h-6.1v-1.7c0-3.3 1.4-5.3 4.1-6.8 1.8-1 2.5-1.7 2.5-3 0-1.3-1-2.2-2.5-2.2-1.7 0-2.7 1-3 3h-5.7z" />
+          <rect x="37.8" y="38.8" width="6.4" height="6.4" rx="1.3" />
+        </g>
+      )}
+
+      {classification === 'inaccuracy' && (
+        <g fill="#ffffff">
+          {/* Left ? */}
+          <path d="M13.5 23.5c.4-5 3.9-8.1 9-8.1 5.2 0 8.6 2.9 8.6 7.3 0 3.2-1.5 5.2-4.4 6.7-1.9 1.1-2.5 1.8-2.5 3.7v1.1h-6.1v-1.7c0-3.3 1.4-5.3 4.1-6.8 1.8-1 2.5-1.7 2.5-3 0-1.3-1-2.2-2.5-2.2-1.7 0-2.7 1-3 3h-5.7z" />
+          <rect x="18.1" y="38.8" width="6.4" height="6.4" rx="1.3" />
+          {/* Right ! */}
+          <rect x="39.2" y="16" width="7.2" height="19.5" rx="1.8" />
+          <rect x="39.2" y="38.8" width="7.2" height="6.4" rx="1.5" />
+        </g>
+      )}
+    </svg>
   );
 }
 
+/**
+ * High-resolution Coach Levy (GothamChess) Chess.com-style vector avatar.
+ */
 export function CoachAvatar({ size = 54 }: { size?: number }) {
   return (
     <div
       style={{ width: size, height: size }}
-      className="relative shrink-0 overflow-hidden rounded-lg bg-[#383633] flex items-end justify-center select-none"
+      className="relative shrink-0 overflow-hidden rounded-lg bg-[#2e2c29] flex items-end justify-center select-none"
+      title="Coach Levy"
     >
-      <svg viewBox="0 0 64 64" className="h-full w-full">
+      <svg viewBox="0 0 96 96" className="h-full w-full">
         {/* Background */}
-        <rect width="64" height="64" fill="#353330" />
-        {/* Hoodie shoulders */}
-        <path d="M8 64 C10 49, 20 44, 32 44 C44 44, 54 49, 56 64 Z" fill="#8b1e24" />
-        <path d="M24 46 L32 56 L40 46" fill="#691419" />
+        <rect width="96" height="96" fill="#2b2926" />
+        {/* Maroon Hoodie Body */}
+        <path d="M10 96 C12 74, 28 66, 48 66 C68 66, 84 74, 86 96 Z" fill="#7a181c" />
+        {/* Hoodie collar & hood folds */}
+        <path d="M27 68 C33 78, 41 82, 48 82 C55 82, 63 78, 69 68 C62 72, 55 74, 48 74 C41 74, 34 72, 27 68 Z" fill="#591013" />
+        <path d="M35 76 L37 94" stroke="#992328" strokeWidth="2.2" strokeLinecap="round" opacity="0.65" />
+        <path d="M61 76 L59 94" stroke="#992328" strokeWidth="2.2" strokeLinecap="round" opacity="0.65" />
         {/* Neck */}
-        <rect x="27" y="38" width="10" height="9" rx="4" fill="#e6b89c" />
-        {/* Head */}
-        <ellipse cx="32" cy="27" rx="11.5" ry="13.5" fill="#f1c7ab" />
-        {/* Hair */}
+        <path d="M40 57 L56 57 L55 73 C51 76, 45 76, 41 73 Z" fill="#e6b696" />
+        <path d="M40 57 Q48 65 56 57 L56 63 Q48 68 40 63 Z" fill="#d39e7d" opacity="0.65" />
+        {/* Ears */}
+        <ellipse cx="29.5" cy="43" rx="3.2" ry="5.5" fill="#eab999" />
+        <ellipse cx="66.5" cy="43" rx="3.2" ry="5.5" fill="#eab999" />
+        {/* Head shape (Levy's clean oval/rectangular face) */}
         <path
-          d="M20 24 C20 14, 26 11, 32 11 C39 11, 44 15, 44 24 C42 19, 38 17, 32 17 C26 17, 22 19, 20 24 Z"
-          fill="#2e231c"
+          d="M30 34 C30 20, 38 15, 48 15 C58 15, 66 20, 66 34 L65 48 C64 59, 57 65, 48 65 C39 65, 32 59, 31 48 Z"
+          fill="#f4cbb0"
         />
-        {/* Glasses */}
-        <rect x="23" y="23" width="7.5" height="5.5" rx="1.5" fill="none" stroke="#1f1e1c" strokeWidth="1.4" />
-        <rect x="33.5" y="23" width="7.5" height="5.5" rx="1.5" fill="none" stroke="#1f1e1c" strokeWidth="1.4" />
-        <line x1="30.5" y1="25.5" x2="33.5" y2="25.5" stroke="#1f1e1c" strokeWidth="1.4" />
+        {/* Short dark styled hair (exact Levy silhouette from Choose Your Coach) */}
+        <path
+          d="M28.5 38 C27.5 23, 33 12, 48 11 C63 12, 68.5 23, 67.5 38 C65.5 32, 64 25, 60 22 C56 20, 52 20.5, 48 20.5 C44 20.5, 40 20, 36 22 C32 25, 30.5 32, 28.5 38 Z"
+          fill="#26201c"
+        />
+        {/* Subtle hairline shading */}
+        <path
+          d="M34 17 C40 13.5, 56 13.5, 62 17"
+          stroke="#3a312b"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+          fill="none"
+          opacity="0.7"
+        />
+        {/* Eyebrows */}
+        <path d="M35 34.5 Q40 32.5 44.5 34.5" stroke="#2c221d" strokeWidth="2.2" strokeLinecap="round" fill="none" />
+        <path d="M51.5 34.5 Q56 32.5 61 34.5" stroke="#2c221d" strokeWidth="2.2" strokeLinecap="round" fill="none" />
+        {/* Rimless / Thin light Glasses (exact Levy style) */}
+        <rect x="33.5" y="36.5" width="12" height="8" rx="2.2" fill="#ffffff" fillOpacity="0.16" stroke="#dedbd6" strokeWidth="1.5" />
+        <rect x="50.5" y="36.5" width="12" height="8" rx="2.2" fill="#ffffff" fillOpacity="0.16" stroke="#dedbd6" strokeWidth="1.5" />
+        <line x1="45.5" y1="40" x2="50.5" y2="40" stroke="#dedbd6" strokeWidth="1.5" />
+        <line x1="30.5" y1="39.5" x2="33.5" y2="39.5" stroke="#dedbd6" strokeWidth="1.3" />
+        <line x1="62.5" y1="39.5" x2="65.5" y2="39.5" stroke="#dedbd6" strokeWidth="1.3" />
         {/* Eyes */}
-        <circle cx="26.7" cy="25.8" r="1.2" fill="#231f20" />
-        <circle cx="37.2" cy="25.8" r="1.2" fill="#231f20" />
-        {/* Beard & Smile */}
+        <circle cx="39.5" cy="40.5" r="1.8" fill="#1e1b18" />
+        <circle cx="56.5" cy="40.5" r="1.8" fill="#1e1b18" />
+        <circle cx="40.1" cy="39.9" r="0.55" fill="#ffffff" />
+        <circle cx="57.1" cy="39.9" r="0.55" fill="#ffffff" />
+        {/* Nose */}
+        <path d="M48 40 L46.8 47.5 Q48 48.8 50 47.5" stroke="#d19d7c" strokeWidth="1.5" strokeLinecap="round" fill="none" />
+        {/* Signature Levy Goatee + Mustache */}
         <path
-          d="M23.5 31 C24 37.5, 28 40, 32 40 C36 40, 40 37.5, 40.5 31 C38.5 33, 35.5 33.5, 32 33.5 C28.5 33.5, 25.5 33, 23.5 31 Z"
-          fill="#3a2a20"
+          d="M40 50.5 C42 48.2, 54 48.2, 56 50.5 C57.2 53, 57 59, 54.5 62.5 C52 65.2, 44 65.2, 41.5 62.5 C39 59, 38.8 53, 40 50.5 Z"
+          fill="#2d231d"
         />
-        <path d="M28.5 34.5 Q32 37 35.5 34.5" stroke="#ffffff" strokeWidth="1.6" strokeLinecap="round" fill="none" />
+        {/* Confident friendly smile */}
+        <path
+          d="M42.5 53.5 Q48 57.5 53.5 53.5 C52.2 56.5, 43.8 56.5, 42.5 53.5 Z"
+          fill="#ffffff"
+        />
+        {/* Chin tuft detail */}
+        <path d="M46 58.8 L50 58.8" stroke="#45362d" strokeWidth="1.2" strokeLinecap="round" />
       </svg>
     </div>
   );

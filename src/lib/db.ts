@@ -191,6 +191,51 @@ export async function ensureSchema(): Promise<Client> {
       completed_at INTEGER NOT NULL,
       PRIMARY KEY (date_key, puzzle_id, username)
     );
+
+    CREATE TABLE IF NOT EXISTS coach_memory (
+      username TEXT NOT NULL,
+      topic_key TEXT NOT NULL,
+      topic_label TEXT NOT NULL,
+      system TEXT NOT NULL,
+      category TEXT NOT NULL,
+      weakness_score REAL NOT NULL DEFAULT 50,
+      mastery_score REAL NOT NULL DEFAULT 50,
+      occurrences INTEGER NOT NULL DEFAULT 1,
+      mistakes_count INTEGER NOT NULL DEFAULT 0,
+      successes_count INTEGER NOT NULL DEFAULT 0,
+      last_note TEXT NOT NULL DEFAULT '',
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (username, topic_key)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_coach_memory_user ON coach_memory(username, weakness_score DESC);
+
+    CREATE TABLE IF NOT EXISTS opening_sim_runs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      username TEXT NOT NULL,
+      system TEXT NOT NULL,
+      user_color TEXT NOT NULL,
+      opponent_setup TEXT NOT NULL,
+      accuracy INTEGER NOT NULL,
+      final_eval_cp REAL NOT NULL,
+      mistakes INTEGER NOT NULL,
+      moves_played INTEGER NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS coach_chat_messages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      thread_key TEXT NOT NULL,
+      username TEXT NOT NULL DEFAULT 'default',
+      role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+      content TEXT NOT NULL,
+      demos_json TEXT NOT NULL DEFAULT '[]',
+      fen_snapshot TEXT,
+      what_if_line TEXT,
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_coach_chat_thread ON coach_chat_messages(thread_key, created_at ASC);
   `);
 
   schemaInitialized = true;

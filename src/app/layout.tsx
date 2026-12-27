@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { Geist, Geist_Mono } from 'next/font/google';
 import './globals.css';
 import { Sidebar } from '@/components/Sidebar';
+import { AutoSyncProvider } from '@/components/AutoSyncProvider';
 
 const geistSans = Geist({
   variable: '--font-geist-sans',
@@ -31,6 +32,7 @@ export default function RootLayout({
     >
       <body className="min-h-full bg-[#302e2b] text-white font-sans">
         <Sidebar />
+        <AutoSyncProvider />
         <div className="min-h-screen md:pl-[166px]">
           <main className="mx-auto w-full max-w-[1260px] px-4 py-5">{children}</main>
         </div>

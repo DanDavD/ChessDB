@@ -120,7 +120,7 @@ export function CoachPanel({
           />
           <p className="text-[13px] font-bold leading-snug">{headline}</p>
           <p className="mt-0.5 text-[11px] text-[#5e5c59]">
-            Analizo tu posición con Stockfish 19 y tus planes de KID / KIA.
+            Coach Levy · Analyzing with Stockfish 19 &amp; your personal KID/KIA memory.
           </p>
         </div>
       </div>

@@ -20,6 +20,8 @@ import {
 import { loadSavedUsername } from '@/lib/coach-storage';
 import { getStockfishEngine } from '@/lib/stockfish-client';
 import { formatEval, pvUciToSan } from '@/lib/chess-utils';
+import { playChessSound, playSoundForMove } from '@/lib/chess-sounds';
+import { getLevyLine, speakLevy } from '@/lib/coach-levy';
 import { CoachPanel } from '@/components/CoachPanel';
 import { CoachAvatar, MoveBadge, PawnAvatar } from '@/components/ChessComUI';
 import type { DrillRecord } from '@/lib/types';
@@ -136,6 +138,7 @@ function TrainerContent() {
 
     const playedUci = `${move.from}${move.to}${move.promotion ?? ''}`;
     const newFen = chess.fen();
+    playSoundForMove(move);
     setBoardFen(newFen);
     setSelectedSquare(null);
 
@@ -146,11 +149,12 @@ function TrainerContent() {
         const ev = await getStockfishEngine().evaluate(newFen, 11);
         if (ev.bestMove && ev.bestMove.length >= 4) {
           const replyChess = new Chess(newFen);
-          replyChess.move({
+          const reply = replyChess.move({
             from: ev.bestMove.slice(0, 2),
             to: ev.bestMove.slice(2, 4),
             promotion: ev.bestMove.length > 4 ? ev.bestMove[4] : 'q',
           });
+          if (reply) playSoundForMove(reply);
           setBoardFen(replyChess.fen());
         }
       } finally {
@@ -160,19 +164,21 @@ function TrainerContent() {
     }
 
     if (playedUci === currentDrill.bestUci) {
+      playChessSound('success');
+      const line = `${getLevyLine('best')} ${move.san} is the top engine move (in your game you played ${currentDrill.playedSan}).`;
       setStatus('solved');
-      setFeedback(
-        `¡Exacto! ${move.san} es la mejor jugada de Stockfish 19 (en tu partida jugaste ${currentDrill.playedSan}).`
-      );
+      setFeedback(line);
+      speakLevy(line);
       void recordAttempt(currentDrill.id, true);
       return true;
     }
 
     if (move.san === currentDrill.playedSan) {
+      playChessSound('error');
+      const line = `Hold on — ${currentDrill.playedSan} is the exact mistake from your game (-${(currentDrill.cpLoss / 100).toFixed(1)}). Try a stronger idea!`;
       setStatus('wrong');
-      setFeedback(
-        `Esa fue exactamente tu jugada en la partida (${currentDrill.playedSan}, -${(currentDrill.cpLoss / 100).toFixed(1)}). ¡Intenta otra idea!`
-      );
+      setFeedback(line);
+      speakLevy(line);
       void recordAttempt(currentDrill.id, false);
       setTimeout(() => setBoardFen(currentDrill.fen), 700);
       return true;
@@ -188,16 +194,18 @@ function TrainerContent() {
       const deltaLoss = Math.max(0, userBeforeCp - userAfterCp);
 
       if (deltaLoss <= 55) {
+        playChessSound('success');
+        const line = `${getLevyLine('excellent')} ${move.san} keeps everything solid (top engine line was ${currentDrill.bestSan}).`;
         setStatus('solved');
-        setFeedback(
-          `¡Muy bien! ${move.san} es una gran alternativa (solo ${Math.round(deltaLoss)} cp de diferencia vs ${currentDrill.bestSan}).`
-        );
+        setFeedback(line);
+        speakLevy(line);
         void recordAttempt(currentDrill.id, true);
       } else {
+        playChessSound('error');
+        const line = `${getLevyLine('mistake')} ${move.san} drops ~${(deltaLoss / 100).toFixed(1)} pawns. Give it another look!`;
         setStatus('wrong');
-        setFeedback(
-          `${move.san} pierde ~${(deltaLoss / 100).toFixed(1)} peones frente a la mejor jugada. ¡Intenta otra vez!`
-        );
+        setFeedback(line);
+        speakLevy(line);
         void recordAttempt(currentDrill.id, false);
         setTimeout(() => setBoardFen(currentDrill.fen), 850);
       }
@@ -375,10 +383,10 @@ function TrainerContent() {
                   squareStyles,
                   darkSquareStyle: { backgroundColor: '#779556' },
                   lightSquareStyle: { backgroundColor: '#ebecd0' },
-                  squareRenderer: ({ square, children }) => (
+                  squareRenderer: ({ piece, square, children }) => (
                     <div className="relative h-full w-full">
                       {children}
-                      {status === 'solved' && currentDrill.bestUci.slice(2, 4) === square && (
+                      {piece && status === 'solved' && currentDrill.bestUci.slice(2, 4) === square && (
                         <div className="pointer-events-none absolute -right-1 -top-1 z-20">
                           <MoveBadge classification="best" size="board" />
                         </div>
