@@ -4,7 +4,6 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import {
-  BookOpen,
   CheckCircle2,
   Clock,
   GraduationCap,
@@ -15,6 +14,8 @@ import {
   Search,
   Settings,
   Swords,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import {
@@ -24,6 +25,7 @@ import {
   PROVIDER_MODELS,
   saveCoachSettings,
 } from '@/lib/coach-storage';
+import { isSoundEnabled, setSoundEnabled } from '@/lib/chess-sounds';
 import { PawnAvatar } from './ChessComUI';
 import type { CoachSettings } from '@/lib/types';
 
@@ -36,7 +38,7 @@ const SIDEBAR_ITEMS = [
   },
   {
     href: '/coach',
-    label: 'Play Coach',
+    label: 'Practice',
     icon: Swords,
     iconColor: '#e58f2a',
   },
@@ -66,9 +68,11 @@ export function Sidebar() {
   const [settings, setSettings] = useState<CoachSettings>(DEFAULT_COACH_SETTINGS);
   const [activeUser, setActiveUser] = useState('SeriousDaniel');
   const [savedNotice, setSavedNotice] = useState(false);
+  const [soundOn, setSoundOn] = useState(true);
 
   useEffect(() => {
     setSettings(loadCoachSettings());
+    setSoundOn(isSoundEnabled());
     const saved = loadSavedUsername();
     if (saved) setActiveUser(saved);
 
@@ -180,20 +184,27 @@ export function Sidebar() {
           </Link>
 
           <div className="flex items-center justify-between px-1.5 pt-1 text-[#9d9b98]">
-            <Link
-              href="/"
-              title="Sincronizar Chess.com"
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new Event('trigger-autosync-now'))}
+              title="Auto-Sync activo · Clic para sincronizar ahora"
+              className="relative rounded p-1.5 hover:bg-[#312f2c] hover:text-white"
+            >
+              <RefreshCw className="h-4 w-4 text-[#81b64c]" />
+              <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[#81b64c]" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const next = !soundOn;
+                setSoundOn(next);
+                setSoundEnabled(next);
+              }}
+              title={soundOn ? 'Sonidos ON' : 'Sonidos OFF'}
               className="rounded p-1.5 hover:bg-[#312f2c] hover:text-white"
             >
-              <RefreshCw className="h-4 w-4" />
-            </Link>
-            <Link
-              href="/openings"
-              title="Base de aperturas"
-              className="rounded p-1.5 hover:bg-[#312f2c] hover:text-white"
-            >
-              <BookOpen className="h-4 w-4" />
-            </Link>
+              {soundOn ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4 text-[#ca3431]" />}
+            </button>
             <button
               type="button"
               onClick={() => setModalOpen(true)}

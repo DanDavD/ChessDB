@@ -124,14 +124,27 @@ export async function GET(req: NextRequest) {
       if (isKid && personalKid.length < 2) personalKid.push(item);
     }
 
-    // 4. Fill to 5 KID + 5 KIA from curated pool weighted around targetTrainingElo!
+    // 4. Read Coach Memory weakness scores so daily puzzles adapt to what the user struggles with MOST!
+    const memRes = await db.execute({
+      sql: `SELECT topic_key, weakness_score FROM coach_memory WHERE username = ?`,
+      args: [username],
+    });
+    const weaknessMap = new Map<string, number>();
+    for (const r of memRes.rows) {
+      weaknessMap.set(String(r.topic_key), Number(r.weakness_score));
+    }
+
+    // 5. Fill to 5 KID + 5 KIA prioritizing Coach Memory weaknesses + targetTrainingElo!
     const pickCurated = (system: 'KID' | 'KIA', needed: number): HydratedDailyPuzzle[] => {
       const pool = CURATED_DAILY_PUZZLES.filter((p) => p.system === system);
-      // Prefer puzzles within ±250 Elo of targetTrainingElo, then shuffle with daily seed
-      const close = pool.filter((p) => Math.abs(p.eloRating - targetTrainingElo) <= 260);
-      const rest = pool.filter((p) => Math.abs(p.eloRating - targetTrainingElo) > 260);
+      // Prioritize puzzles matching high-weakness Coach Memory topics OR Opening->Middlegame transitions
+      const highPriority = pool.filter(
+        (p) => (p.memoryTopicKey && (weaknessMap.get(p.memoryTopicKey) ?? 0) >= 55) ||
+               Math.abs(p.eloRating - targetTrainingElo) <= 220
+      );
+      const rest = pool.filter((p) => !highPriority.includes(p));
       const ordered = [
-        ...seededShuffle(close, `${todayKey}-${username}-${system}-${refreshSeed}`),
+        ...seededShuffle(highPriority, `${todayKey}-${username}-${system}-${refreshSeed}`),
         ...seededShuffle(rest, `${todayKey}-${username}-${system}-rest-${refreshSeed}`),
       ];
       return ordered.slice(0, needed).map((p) => ({

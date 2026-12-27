@@ -393,6 +393,7 @@ export async function analyzeGameWithStockfish(
   game: { id: string; pgn: string; userColor: 'white' | 'black' },
   options?: {
     depth?: number;
+    engineOverride?: StockfishEngine;
     onProgress?: (percent: number, ply: number, totalPlies: number) => void;
     signal?: AbortSignal;
   }
@@ -428,7 +429,7 @@ export async function analyzeGameWithStockfish(
     // ignore book lookup error
   }
 
-  const engine = getStockfishEngine();
+  const engine = options?.engineOverride ?? getStockfishEngine();
   const evals: PositionEval[] = [];
   const totalPositions = fens.length;
 
@@ -568,3 +569,91 @@ export async function analyzeGameWithStockfish(
     moves,
   };
 }
+
+/**
+ * Runs a parallel pool of `concurrency` (default 3) Stockfish 19 WASM Web Workers
+ * simultaneously to analyze multiple games 3x–4x faster!
+ */
+export async function analyzeGamesInParallel(
+  games: { id: string; pgn: string; userColor: 'white' | 'black'; opponentUsername?: string }[],
+  options?: {
+    depth?: number;
+    concurrency?: number;
+    signal?: AbortSignal;
+    onBatchProgress?: (info: {
+      completed: number;
+      total: number;
+      activeOpponents: string[];
+      overallPercent: number;
+    }) => void;
+  }
+): Promise<number> {
+  if (games.length === 0) return 0;
+  const concurrency = Math.max(1, Math.min(4, options?.concurrency ?? 3, games.length));
+  const depth = options?.depth ?? 10;
+
+  let nextIdx = 0;
+  let completed = 0;
+  const perGamePct = new Map<string, number>();
+  const activeMap = new Map<number, string>();
+
+  const emitProgress = () => {
+    let pctSum = 0;
+    for (const g of games) pctSum += perGamePct.get(g.id) ?? 0;
+    const overallPercent = Math.round(pctSum / games.length);
+    options?.onBatchProgress?.({
+      completed,
+      total: games.length,
+      activeOpponents: Array.from(activeMap.values()),
+      overallPercent,
+    });
+  };
+
+  const workers: StockfishEngine[] = Array.from({ length: concurrency }, () => new StockfishEngine());
+
+  const runWorker = async (workerIdx: number, engine: StockfishEngine) => {
+    while (true) {
+      if (options?.signal?.aborted) break;
+      const idx = nextIdx++;
+      if (idx >= games.length) break;
+      const g = games[idx];
+      activeMap.set(workerIdx, g.opponentUsername || `Game ${idx + 1}`);
+      perGamePct.set(g.id, 1);
+      emitProgress();
+
+      try {
+        await analyzeGameWithStockfish(
+          { id: g.id, pgn: g.pgn, userColor: g.userColor },
+          {
+            depth,
+            engineOverride: engine,
+            signal: options?.signal,
+            onProgress: (pct) => {
+              perGamePct.set(g.id, pct);
+              emitProgress();
+            },
+          }
+        );
+        perGamePct.set(g.id, 100);
+        completed += 1;
+      } catch (err) {
+        if (options?.signal?.aborted) break;
+        console.error('Parallel worker game error:', g.id, err);
+      } finally {
+        activeMap.delete(workerIdx);
+        emitProgress();
+      }
+    }
+  };
+
+  try {
+    await Promise.all(workers.map((eng, i) => runWorker(i, eng)));
+  } finally {
+    for (const eng of workers) {
+      eng.terminate();
+    }
+  }
+
+  return completed;
+}
+

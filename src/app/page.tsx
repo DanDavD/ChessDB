@@ -5,6 +5,7 @@ import Link from 'next/link';
 import {
   ArrowRight,
   BookOpen,
+  Brain,
   Clock,
   Cpu,
   Crown,
@@ -30,11 +31,12 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { analyzeGameWithStockfish } from '@/lib/stockfish-client';
+import { analyzeGamesInParallel } from '@/lib/stockfish-client';
 import { loadSavedUsername, saveActiveUsername } from '@/lib/coach-storage';
 import { CoachPanel } from '@/components/CoachPanel';
 import { CoachAvatar, PawnAvatar, ResultSquare } from '@/components/ChessComUI';
 import type { GameRecord } from '@/lib/types';
+import type { CoachMemoryItem } from '@/lib/player-memory';
 
 interface RecentGameRow {
   id: string;
@@ -174,8 +176,12 @@ export default function DashboardPage() {
 
   // Batch Stockfish analysis state
   const [analyzing, setAnalyzing] = useState(false);
-  const [batchLimit, setBatchLimit] = useState(5);
-  const [analysisDepth, setAnalysisDepth] = useState(11);
+  const [batchLimit, setBatchLimit] = useState(10);
+  const [analysisDepth, setAnalysisDepth] = useState(10);
+  const [memoryData, setMemoryData] = useState<{
+    weaknesses: CoachMemoryItem[];
+    strengths: CoachMemoryItem[];
+  } | null>(null);
   const [batchProgress, setBatchProgress] = useState<{
     currentGame: number;
     totalGames: number;
@@ -194,9 +200,21 @@ export default function DashboardPage() {
         if (targetUser) params.set('username', targetUser);
         const structVal = structOverride !== undefined ? structOverride : structureFilter;
         if (structVal) params.set('structure', structVal);
-        const res = await fetch(`/api/analytics?${params.toString()}`, { cache: 'no-store' });
+        const [res, memRes] = await Promise.all([
+          fetch(`/api/analytics?${params.toString()}`, { cache: 'no-store' }),
+          fetch(`/api/coach-memory${targetUser ? `?username=${encodeURIComponent(targetUser)}` : ''}`, {
+            cache: 'no-store',
+          }),
+        ]);
         const json = (await res.json()) as AnalyticsPayload;
         setData(json);
+        if (memRes.ok) {
+          const memJson = await memRes.json();
+          setMemoryData({
+            weaknesses: memJson.weaknesses || [],
+            strengths: memJson.strengths || [],
+          });
+        }
         if (json.activeUsername) {
           setUsernameInput(json.activeUsername);
           saveActiveUsername(json.activeUsername);
@@ -214,6 +232,11 @@ export default function DashboardPage() {
     const saved = loadSavedUsername();
     if (saved) setUsernameInput(saved);
     fetchAnalytics(saved || undefined, '');
+    const onDataUpdated = () => {
+      void fetchAnalytics(loadSavedUsername() || undefined, structureFilter);
+    };
+    window.addEventListener('chessdb-data-updated', onDataUpdated);
+    return () => window.removeEventListener('chessdb-data-updated', onDataUpdated);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -272,34 +295,23 @@ export default function DashboardPage() {
         return;
       }
 
-      for (let i = 0; i < pending.length; i++) {
-        if (controller.signal.aborted) break;
-        const g = pending[i];
-        setBatchProgress({
-          currentGame: i + 1,
-          totalGames: pending.length,
-          opponent: g.opponentUsername,
-          percent: 0,
-        });
+      await analyzeGamesInParallel(pending, {
+        depth: analysisDepth,
+        concurrency: 3,
+        signal: controller.signal,
+        onBatchProgress: (info) => {
+          setBatchProgress({
+            currentGame: info.completed,
+            totalGames: info.total,
+            opponent: info.activeOpponents.join(', ') || 'Stockfish Pool (3x)',
+            percent: info.overallPercent,
+          });
+        },
+      });
 
-        await analyzeGameWithStockfish(
-          { id: g.id, pgn: g.pgn, userColor: g.userColor },
-          {
-            depth: analysisDepth,
-            signal: controller.signal,
-            onProgress: (percent) => {
-              setBatchProgress({
-                currentGame: i + 1,
-                totalGames: pending.length,
-                opponent: g.opponentUsername,
-                percent,
-              });
-            },
-          }
-        );
-      }
-
-      setSyncMessage('Análisis con Stockfish 19 completado. Stats y puzzles actualizados.');
+      setSyncMessage(
+        `Análisis paralelo (3x Stockfish 19) completado. Memoria del Coach, stats y puzzles actualizados.`
+      );
       await fetchAnalytics(data.activeUsername, structureFilter);
     } catch (err) {
       if ((err as Error).message !== 'Análisis cancelado') {
@@ -573,10 +585,10 @@ export default function DashboardPage() {
                       disabled={analyzing}
                       className="rounded-md border border-[#3d3b37] bg-[#1e1d1a] px-2 py-1.5 text-xs font-semibold text-[#d6d5d1]"
                     >
-                      <option value={3}>3 games</option>
                       <option value={5}>5 games</option>
                       <option value={10}>10 games</option>
                       <option value={25}>25 games</option>
+                      <option value={60}>All (3x fast)</option>
                     </select>
                     <select
                       value={analysisDepth}
@@ -1084,11 +1096,50 @@ export default function DashboardPage() {
                 </div>
               </div>
 
-              {/* Chess.com Play Menu Action Cards (exact Image 1 right menu!) */}
+              {/* Coach AI Adaptive Memory Card */}
+              {memoryData && memoryData.weaknesses.length > 0 && (
+                <div className="rounded-lg bg-[#262522] p-4 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2 text-sm font-black text-white">
+                      <Brain className="h-4 w-4 text-[#81b64c]" />
+                      <span>Coach Memory (Auto-Adaptive)</span>
+                    </div>
+                    <Link
+                      href="/repertoire"
+                      className="text-[11px] font-bold text-[#81b64c] hover:underline"
+                    >
+                      Train →
+                    </Link>
+                  </div>
+                  <p className="text-[11px] text-[#9d9b98]">
+                    Lo que la IA recuerda que más te cuesta hoy (se adapta con cada partida):
+                  </p>
+                  <div className="space-y-1.5">
+                    {memoryData.weaknesses.slice(0, 3).map((w) => (
+                      <div key={w.topicKey} className="rounded-md bg-[#312f2c] px-3 py-2">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-bold text-white truncate pr-2">{w.topicLabel}</span>
+                          <span className="shrink-0 font-mono font-black text-[#e58f2a]">
+                            {w.weaknessScore}%
+                          </span>
+                        </div>
+                        <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[#1e1d1a]">
+                          <div
+                            className="h-full bg-[#e58f2a]"
+                            style={{ width: `${w.weaknessScore}%` }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Chess.com Practice Menu Action Cards */}
               <div className="space-y-2 rounded-lg bg-[#262522] p-3.5">
                 <div className="mb-2 flex items-center justify-center gap-2 pt-1 text-base font-black text-white">
                   <Swords className="h-5 w-5 text-[#81b64c]" />
-                  <span>Train &amp; Play</span>
+                  <span>Practice &amp; Train</span>
                 </div>
 
                 <Link
@@ -1101,7 +1152,7 @@ export default function DashboardPage() {
                   <div>
                     <div className="text-sm font-bold text-white">KID / KIA Mastery Lab</div>
                     <div className="text-[11px] text-[#c9e8a8]">
-                      10 interactive plans, knight attacks, f5/e5 &amp; rival scout
+                      10-move opening simulator, 5+5 daily puzzles &amp; opening map
                     </div>
                   </div>
                 </Link>
@@ -1112,9 +1163,9 @@ export default function DashboardPage() {
                 >
                   <CoachAvatar size={40} />
                   <div>
-                    <div className="text-sm font-bold text-white">Play Coach</div>
+                    <div className="text-sm font-bold text-white">Practice Coach</div>
                     <div className="text-[11px] text-[#9d9b98]">
-                      Practice KID/KIA live vs Stockfish with Coach feedback
+                      Practice KID/KIA live vs adaptive Bot (+200 Elo)
                     </div>
                   </div>
                 </Link>
